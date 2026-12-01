@@ -6,6 +6,11 @@ import subprocess
 import sys
 import time
 
+# Windows CI can default to a legacy console encoding. Keep the UTF-8 payload
+# test intact and make its diagnostic output independent of that code page.
+sys.stdout.reconfigure(encoding='utf-8')
+sys.stderr.reconfigure(encoding='utf-8')
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument('--bin-dir', type=pathlib.Path, default=ROOT / 'build',
