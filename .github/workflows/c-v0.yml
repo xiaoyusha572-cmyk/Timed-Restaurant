@@ -1,0 +1,33 @@
+name: C V0 build and tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            bin: build/network-v0
+          - os: macos-latest
+            bin: build/network-v0
+          - os: windows-latest
+            bin: build/network-v0/Debug
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+      - name: Build
+        run: cmake --build build --config Debug
+      - name: Enemy behavior tests
+        run: ctest --test-dir build -C Debug --output-on-failure
+      - name: TCP loopback tests
+        run: python network-v0/tests/loopback_test.py --bin-dir "${{ matrix.bin }}"

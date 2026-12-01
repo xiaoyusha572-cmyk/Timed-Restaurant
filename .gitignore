@@ -66,3 +66,13 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# C V0 local outputs
+**/build/
+**/test-results/
+**/__pycache__/
+.DS_Store
+*.obj
+*.pdb
+*.ilk
+.vs/

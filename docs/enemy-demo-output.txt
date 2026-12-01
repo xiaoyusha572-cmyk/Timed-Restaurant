@@ -1,0 +1,5 @@
+Turn 1: enemy-1 -> player-1, attack 6
+Turn 2: enemy-1 -> player-1, attack 6
+Turn 3: enemy-1 -> player-1, attack 6
+Player 1 defeated: next target = player-2
+Intent demo only. HP/block resolution belongs to BattleEngine.

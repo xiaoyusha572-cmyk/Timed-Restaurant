@@ -1,0 +1,11 @@
+PASS: fixed intent has correct source, target and damage
+PASS: preview and execution can use a deterministic intent
+PASS: intent generation does not mutate battle state
+PASS: dead player is skipped
+PASS: no intent when all players are defeated
+PASS: no intent when no players exist
+PASS: dead enemy cannot attack
+PASS: attack value can be configured
+PASS: nonpositive damage rejected
+PASS: missing target ID rejected
+PASS: missing enemy ID rejected

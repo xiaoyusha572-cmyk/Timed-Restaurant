@@ -1,0 +1,24 @@
+这是我们 C 岗位 V0 的 TCP 通信原型。请解压后进入 network-v0 文件夹，按 README 编译。
+
+macOS/Linux：
+  sh scripts/build.sh
+  ./build/client
+
+Windows：
+  在 VS 的 x64 Native Tools Command Prompt，或已有 MinGW-w64 的终端中编译：
+  scripts\build-windows.bat
+  启动客户端：
+  .\build\client.exe
+
+启动时输入我发给你的房主局域网 IPv4；端口默认 45678。我会先启动房主。
+跨电脑连接时不要用 127.0.0.1，它只用于同一台电脑测试。
+
+连接成功后，请输入 hello host 并回车；预期看到 Reply: host received: hello host。
+再发第二条消息，输入 /quit 退出，然后重新启动客户端再连接一次。
+请截图保存连接成功及回复结果，并告诉我你的系统和是否通过。
+
+房主 IP：测试前填写
+端口：45678
+测试时间：共同约定
+
+此包只做连接和消息回复，不包含卡牌战斗。若本机没有 C++ 编译器，请先告知系统和已安装的开发工具。
