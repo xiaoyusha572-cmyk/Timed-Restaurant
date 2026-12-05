@@ -33,7 +33,7 @@ def main():
     )
     print("Cocos2d-x 4.0 / metal-support-22 / " + DEPENDENCY_COMMIT, flush=True)
     with tempfile.TemporaryDirectory() as temporary:
-        temporary = Path(temporary)
+        temporary = Path(temporary).resolve()
         archive = temporary / "dependencies.zip"
         for attempt in range(3):
             try:
