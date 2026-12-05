@@ -92,3 +92,4 @@ CMakeUserPresets.json
 .env
 .env.*
 !.env.example
+/build-win32/

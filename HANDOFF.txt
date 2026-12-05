@@ -1,0 +1,30 @@
+B 模块源码交接｜Windows 炉子原型（Cocos2d-x 4.0）
+
+当前进度
+- Windows Debug 已运行并人工通过未熟不能装盘、熟后装盘、烧焦后丢弃三项检查。Release 已编译并启动。
+- 键盘上排 1 上炉，约 3 秒熟，从上炉算约 6 秒烧焦。上排 2 装盘或丢弃。
+- 炉子原型位于 Classes/HelloWorldScene.cpp 的 HelloWorld::init()，现阶段用文字反馈结果。后续接正式餐盘、角色和订单。
+- 小组计划切换到 4.0。仓库目前的 3.17 环境记录需要随之更新；Mac 的 3.17 示例记录可以保留为历史验证。4.0 的 Mac 完整构建待实测。
+- 使用官方 C++ 模板。来源 https://github.com/cocos2d/cocos2d-x/tree/cocos2d-x-4.0/templates/cpp-template-default
+- AI 辅助涉及 Classes/HelloWorldScene.cpp 的炉子计时与键盘逻辑。按课程要求保留相关对话并登记。
+
+复现 Windows 4.0 原型
+1. 将本包解压到独立目录，在解压目录的根目录打开 PowerShell。
+2. 从本机 Cocos2d-x 4.0 官方安装包复制原型正在使用的模板图片、字体和图标。把 $sdk 改成实际解压路径。
+
+$sdk = 'D:\cocos2d-x-4.0'
+$template = Join-Path $sdk 'templates\cpp-template-default'
+Copy-Item -LiteralPath (Join-Path $template 'Resources') -Destination . -Recurse
+Copy-Item -LiteralPath (Join-Path $template 'proj.win32\res') -Destination '.\proj.win32' -Recurse
+
+3. 在 VS 2026、CMake 4.3.1、Python 3.12 下配置 Win32 工程。下面的工具路径根据各自电脑调整。
+
+$cmakeExe = 'D:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
+$pythonExe = 'D:\python\python.exe'
+& $cmakeExe -S . -B build-win32 -G 'Visual Studio 18 2026' -A Win32 '-DCMAKE_POLICY_VERSION_MINIMUM=3.5' '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW' '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded' "-DPYTHON_COMMAND=$pythonExe" "-DCOCOS2DX_ROOT_PATH=$sdk"
+
+4. 看到 Generating done 后编译，编译成功后再启动。
+
+& $cmakeExe --build build-win32 --config Debug --target KitchenGame -- /m:1 /nr:false
+Set-Location '.\build-win32\bin\KitchenGame\Debug'
+.\KitchenGame.exe
