@@ -66,3 +66,29 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# macOS local files
+.DS_Store
+._*
+*.dSYM/
+
+# IDE and machine-specific settings
+.vs/
+.idea/
+*.suo
+*.user
+*.VC.db
+*.VC.VC.opendb
+.vscode/settings.json
+.vscode/ipch/
+CMakeUserPresets.json
+
+# Additional local output
+/out/
+/bin/
+/obj/
+
+# Local environment values
+.env
+.env.*
+!.env.example
