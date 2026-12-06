@@ -57,6 +57,7 @@ endif()
 # add cross-platforms source files and header files 
 list(APPEND GAME_SOURCE
      Classes/AppDelegate.cpp
+     Classes/Player/InputProbe.cpp
      Classes/HelloWorldScene.cpp
      )
 list(APPEND GAME_HEADER

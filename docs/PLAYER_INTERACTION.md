@@ -42,3 +42,5 @@ InputState 为每名玩家分别保存四个方向键的按住状态。键按下
 $env:KITCHEN_INPUT_PROBE = '1'
 .\KitchenGame.exe
 ```
+
+第一阶段实际入口为 DualInput::Set、Movement、TakeRequests、Clear、SetPaused。Movement 返回两个整数轴；归一化与角色位移留给运动系统。InputProbe.cpp 展示两人的输入，可用 Tab 切换 P2 到 IJKL/U。上文移动、朝向和失焦联动为后续设计。

@@ -35,3 +35,4 @@
 - Codex 辅助：`.github/workflows/windows-build.yml`、`.github/scripts/prepare-cocos.py`、`docs/WINDOWS_CI.md` 及环境记录更新；核对 HANDOFF 与上游依赖、执行 Windows 云端构建。最终结果以 Actions 记录为准。相关对话为本次“检查 PR #2 并配置 Windows GitHub Actions”，由负责成员保存导出，期末按课程要求提交。
 
 A 第一阶段本地审查稿：Codex 辅助设计与实现 Classes/Player、Classes/Map/KitchenMap.h、AppDelegate 输入测试入口、tests/player_map_contract.cpp 及配套文档。保存本次“限时餐厅”项目对话；按实际确认版本补充个人审查与实机验证结果。
+本次由 Codex 辅助重构地图创建、输入诊断与测试，并补充每次提交的 OOP/STL 审查流程。

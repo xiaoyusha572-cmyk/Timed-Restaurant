@@ -16,3 +16,9 @@ trim_trailing_whitespace = false
 
 [*.{bat,cmd}]
 end_of_line = crlf
+
+[Classes/{Map,Player}/*]
+indent_size = 2
+
+[tests/*.cpp]
+indent_size = 2
