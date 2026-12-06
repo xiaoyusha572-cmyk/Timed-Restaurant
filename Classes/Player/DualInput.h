@@ -1,0 +1,35 @@
+#pragma once
+#include <array>
+#include <vector>
+
+namespace kitchen {
+enum class Player { One, Two };
+enum class Action { Left, Right, Up, Down, Interact };
+struct Direction { int x, y; };
+
+// The keyboard adapter translates physical keys before calling Set.
+class DualInput {
+public:
+    void Set(Player player, Action action, bool down) {
+        if (paused_) return;
+        auto& held = keys_.at(static_cast<unsigned>(player)).at(static_cast<unsigned>(action));
+        if (action == Action::Interact && down && !held) requests_.push_back(player);
+        held = down;
+    }
+    Direction Movement(Player player) const {
+        const auto& k = keys_.at(static_cast<unsigned>(player));
+        return {k[1] - k[0], k[2] - k[3]};
+    }
+    std::vector<Player> TakeRequests() {
+        std::vector<Player> result;
+        result.swap(requests_);
+        return result;
+    }
+    void Clear() { keys_ = {}; requests_.clear(); }
+    void SetPaused(bool paused) { Clear(); paused_ = paused; }
+private:
+    std::array<std::array<bool, 5>, 2> keys_{};
+    std::vector<Player> requests_;
+    bool paused_ = false;
+};
+}

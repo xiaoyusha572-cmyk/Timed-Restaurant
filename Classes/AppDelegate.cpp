@@ -24,6 +24,8 @@
 
 #include "AppDelegate.h"
 #include "HelloWorldScene.h"
+#include "Player/InputProbe.h"
+#include <cstdlib>
 
 // #define USE_AUDIO_ENGINE 1
 
@@ -73,7 +75,7 @@ bool AppDelegate::applicationDidFinishLaunching() {
     auto glview = director->getOpenGLView();
     if(!glview) {
 #if (CC_TARGET_PLATFORM == CC_PLATFORM_WIN32) || (CC_TARGET_PLATFORM == CC_PLATFORM_MAC) || (CC_TARGET_PLATFORM == CC_PLATFORM_LINUX)
-        glview = GLViewImpl::createWithRect("KitchenGame", cocos2d::Rect(0, 0, designResolutionSize.width, designResolutionSize.height));
+        glview = GLViewImpl::createWithRect(std::getenv("KITCHEN_INPUT_PROBE") ? "KitchenGame - P1 P2 Input Test" : "KitchenGame", cocos2d::Rect(0, 0, designResolutionSize.width, designResolutionSize.height));
 #else
         glview = GLViewImpl::create("KitchenGame");
 #endif
@@ -111,6 +113,7 @@ bool AppDelegate::applicationDidFinishLaunching() {
     auto scene = HelloWorld::createScene();
 
     // run
+    if (std::getenv("KITCHEN_INPUT_PROBE")) kitchen::AttachInputProbe(scene);
     director->runWithScene(scene);
 
     return true;
