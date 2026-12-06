@@ -4,13 +4,13 @@
 
 玩家在俯视角厨房中移动，按订单取料、加工、装盘并交付，在规定时间内达到目标分数。基础版本以单人完整游玩为目标。
 
-**当前处于项目初始化阶段。`main` 已准备项目说明和协作规范，尚未提交厨房游戏工程，暂时不能从本仓库启动游戏。下列功能均为开发目标，不代表已经实现。**
+当前 A 分支 `feature/player-map` 包含 B 的 KitchenGame 炉子原型及 Windows 构建配置。Windows 复现步骤见 [HANDOFF.txt](HANDOFF.txt)，自动编译说明见 [Windows CI](docs/WINDOWS_CI.md)。下列功能为项目目标。
 
 ## 项目地址
 
 登记表中的“项目 Git 地址”填写：
 
-**https://github.com/xiaoyusha572-cmyk/TJU-Overcooked**
+**https://github.com/xiaoyusha572-cmyk/Timed-Restaurant**
 
 组员姓名和学号以课程组队登记表为准。仓库目前为私有，组员须接受协作邀请；课程查阅权限按老师或助教的具体要求提供。
 
@@ -40,7 +40,7 @@
 
 ## 开发环境与运行状态
 
-- 游戏引擎统一使用 **Cocos2d-x 3.17**，应用逻辑使用 C++。
+- 游戏引擎统一使用 **Cocos2d-x 4.0**，应用逻辑使用 C++。
 - 本地 Mac 已通过 CMake 3.31.6 和 Apple Clang 21 编译运行独立的 3.17 示例；Apple 芯片电脑通过 Rosetta 运行 x86_64 示例。
 - 上述验证仅针对独立示例，不表示本仓库已有可运行的厨房游戏，也不表示 Windows 环境已验证。
 - 游戏工程合入后，补充仓库自身的依赖获取方式、构建命令、启动入口和键位说明。当前不提供尚未经验证的构建命令。
@@ -52,8 +52,8 @@
 接受邀请后，可以用 GitHub Desktop 克隆本仓库，或在已配置 GitHub 认证的终端运行：
 
 ```sh
-git clone https://github.com/xiaoyusha572-cmyk/TJU-Overcooked.git
-cd TJU-Overcooked
+git clone https://github.com/xiaoyusha572-cmyk/Timed-Restaurant.git
+cd Timed-Restaurant
 ```
 
 每位成员使用自己的账号和 Git 提交身份。日常流程为：同步 `main` → 创建功能分支 → 修改并验证 → Commit → Push → Pull Request → 队友检查后合并。具体步骤见 [协作说明](CONTRIBUTING.md)。

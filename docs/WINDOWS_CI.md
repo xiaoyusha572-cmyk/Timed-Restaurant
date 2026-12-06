@@ -37,3 +37,5 @@
 2026-12-05：核对 PR #2 未合并、main 仍为 `1b6c4ff`；从 B 的已提交工程开始配置。最终 Windows 云端执行结果以本 PR 检查与 Actions 运行链接为准，不能仅凭 YAML 创建成功认定通过。
 
 上游说明：[Windows runner 列表](https://github.com/actions/runner-images#available-images)、[VS 2026 镜像软件](https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-VS2026-Readme.md)、[4.0 依赖配置](https://github.com/cocos2d/cocos2d-x/blob/cocos2d-x-4.0/external/config.json)。
+
+2026-12-06 交接：成员 A 确认队友均可登录并访问仓库。A 分支 feature/player-map 已触发 [Windows 自动构建](https://github.com/xiaoyusha572-cmyk/Timed-Restaurant/actions/runs/47523548747)，基线 30a79ab 的该次运行成功。评审后续改动时请核对运行记录中的分支与提交号。
