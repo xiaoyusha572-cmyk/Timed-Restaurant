@@ -78,12 +78,12 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
       markers[i] = marker;
     }
     interact = [probe, markers, map](Player player) {
-      constexpr int kSampleItem = 42;
       const auto index = static_cast<unsigned>(player);
       const auto position = markers[index]->getPosition();
       const Cell cell{static_cast<int>(position.x / kTileSize),
                       static_cast<int>(position.y / kTileSize)};
       auto handler = [probe](const StationRequest& request) -> StationReply {
+        constexpr int kSampleItem = 42;
         if (request.held_item_id == kEmptyHand && probe->item_at_station) {
           probe->item_at_station = false;
           return {true, kSampleItem};
