@@ -41,6 +41,8 @@ class KitchenMap {
       return nullptr;
     return map;
   }
+  int Width() const { return width_; }
+  int Height() const { return height_; }
   Cell Spawn(unsigned player_index) const { return spawns_.at(player_index); }
   bool Contains(Cell c) const {
     return c.x >= 0 && c.x < width_ && c.y >= 0 && c.y < height_;

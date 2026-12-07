@@ -36,3 +36,8 @@
 
 A 第一阶段本地审查稿：Codex 辅助设计与实现 Classes/Player、Classes/Map/KitchenMap.h、AppDelegate 输入测试入口、tests/player_map_contract.cpp 及配套文档。保存本次“限时餐厅”项目对话；按实际确认版本补充个人审查与实机验证结果。
 本次由 Codex 辅助重构地图创建、输入诊断与测试，并补充每次提交的 OOP/STL 审查流程。
+
+第二阶段首个本地审查点：Codex 辅助实现 player_motion.h、输入观察窗口中的双角色移动和 player_motion_test.cpp。按运行时开关独立进入验收场景。人物位移、斜向速度和显示边界已通过本地断言，Mac Debug 编译通过；双人键盘操作待成员实测。
+第二阶段碰撞审查：Codex 辅助把 KitchenMap 接入移动测试场景。按 X/Y 轴扫描脚部跨过的格边，阻挡后沿另一轴滑动；玩家覆盖格与动态工位查询复用同一半开区间。player_motion_test.cpp 覆盖长帧、双向碰墙、贴墙滑动、地图边界和工位换位。Mac 编译和自动断言通过，碰撞窗口待人工验收。
+
+Codex 辅助实现 player_interaction.h 的独立持物状态、面向工位查询与同步请求/结果处理。player_motion_test.cpp 使用测试处理器覆盖无工位、两人争抢时一次成功、拒绝保留持物与放回清空；真实键盘到 B 工位的连线待联调。

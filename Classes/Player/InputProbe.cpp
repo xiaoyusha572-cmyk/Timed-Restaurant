@@ -1,18 +1,26 @@
 #include "Player/InputProbe.h"
 
+#include <algorithm>
 #include <array>
+#include <functional>
 #include <memory>
 #include <string>
 
 #include "Player/DualInput.h"
+#include "Player/player_interaction.h"
+#include "Player/player_motion.h"
 #include "cocos2d.h"
 
 namespace kitchen {
 // Opt-in input review overlay. It observes keys without operating B's stove.
-void AttachInputProbe(cocos2d::Scene* scene) {
+void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
   using Key = cocos2d::EventKeyboard::KeyCode;
   struct Probe {
     DualInput input;
+    PlayerHands hands;
+    std::array<Facing, 2> facing{{Facing::Right, Facing::Left}};
+    std::array<std::string, 2> feedback;
+    bool item_at_station = true;
     bool letters = false;
     int last_key = -1;
     std::array<std::string, 2> last{{"-", "-"}};
@@ -25,13 +33,108 @@ void AttachInputProbe(cocos2d::Scene* scene) {
     cocos2d::log("Input probe font unavailable");
     return;
   }
-  label->setPosition(240, 105);
+  label->setPosition(240, show_motion ? 42 : 105);
+  std::function<void(Player)> interact;
+  if (show_motion) {
+    // Dedicated review layout: wall ahead of P1, station 7 ahead of P2.
+    std::vector<int> tiles(12 * 6, 0);
+    tiles[2 * 12 + 5] = -1;
+    tiles[2 * 12 + 8] = 7;
+    std::shared_ptr<KitchenMap> map =
+        KitchenMap::Create(12, 6, std::move(tiles), {{{3, 2}, {10, 2}}});
+    if (!map) return;
+    auto board = cocos2d::DrawNode::create();
+    board->setPosition(0, 80);
+    scene->addChild(board);
+    for (int y = 0; y < map->Height(); ++y) {
+      for (int x = 0; x < map->Width(); ++x) {
+        if (map->Walkable({x, y})) continue;
+        const auto color = map->StationAt({x, y})
+                               ? cocos2d::Color4F::BLUE
+                               : cocos2d::Color4F(0.5f, 0.5f, 0.5f, 1);
+        board->drawSolidRect({static_cast<float>(x * kTileSize),
+                              static_cast<float>(y * kTileSize)},
+                             {static_cast<float>((x + 1) * kTileSize),
+                              static_cast<float>((y + 1) * kTileSize)},
+                             color);
+      }
+    }
+    std::array<cocos2d::Label*, 2> markers{};
+    for (unsigned i = 0; i < markers.size(); ++i) {
+      auto marker = cocos2d::Label::createWithSystemFont(i == 0 ? "P1" : "P2",
+                                                         "Arial", 24);
+      if (!marker) return;
+      // Fit the visible label inside the same square used by collision.
+      const auto size = marker->getContentSize();
+      const float extent = std::max(size.width, size.height);
+      if (extent > 2 * kFootRadius) marker->setScale(2 * kFootRadius / extent);
+      marker->setAnchorPoint({0.5f, 0.5f});
+      marker->setTextColor(i == 0 ? cocos2d::Color4B::YELLOW
+                                  : cocos2d::Color4B::GREEN);
+      auto spawn = map->Spawn(i);
+      marker->setPosition((spawn.x + 0.5f) * kTileSize,
+                          (spawn.y + 0.5f) * kTileSize);
+      board->addChild(marker);
+      markers[i] = marker;
+    }
+    interact = [probe, markers, map](Player player) {
+      constexpr int kSampleItem = 42;
+      const auto index = static_cast<unsigned>(player);
+      const auto position = markers[index]->getPosition();
+      const Cell cell{static_cast<int>(position.x / kTileSize),
+                      static_cast<int>(position.y / kTileSize)};
+      auto handler = [probe](const StationRequest& request) -> StationReply {
+        if (request.held_item_id == kEmptyHand && probe->item_at_station) {
+          probe->item_at_station = false;
+          return {true, kSampleItem};
+        }
+        if (request.held_item_id == kSampleItem && !probe->item_at_station) {
+          probe->item_at_station = true;
+          return {true, kEmptyHand};
+        }
+        return {false, request.held_item_id};
+      };
+      const auto outcome = probe->hands.Interact(player, *map, cell,
+                                                 probe->facing[index], handler);
+      switch (outcome) {
+        case InteractionOutcome::kNoStation:
+          probe->feedback[index] = "No station ahead";
+          break;
+        case InteractionOutcome::kRejected:
+          probe->feedback[index] = "Station empty or occupied";
+          break;
+        case InteractionOutcome::kAccepted:
+          probe->feedback[index] = probe->hands.HeldItem(player) == kEmptyHand
+                                       ? "Placed"
+                                       : "Picked up";
+          break;
+      }
+    };
+    scene->schedule(
+        [probe, markers, map](float seconds) {
+          for (unsigned i = 0; i < markers.size(); ++i) {
+            auto marker = markers[i];
+            auto position = MoveOnMap(
+                *map, {marker->getPositionX(), marker->getPositionY()},
+                probe->input.Movement(static_cast<Player>(i)), seconds);
+            marker->setPosition(position.x, position.y);
+          }
+        },
+        "stage_two_motion");
+  }
   scene->addChild(label, 10);
-  auto display = [probe, label]() {
+  auto display = [probe, label, show_motion]() {
     std::string text;
     for (Player p : {Player::One, Player::Two}) {
       auto i = static_cast<unsigned>(p);
       auto d = probe->input.Movement(p);
+      if (show_motion) {
+        const int item = probe->hands.HeldItem(p);
+        text += "P" + std::to_string(i + 1) + " hand: " +
+                (item == kEmptyHand ? "empty" : std::to_string(item)) + "  " +
+                probe->feedback[i] + "\n";
+        continue;
+      }
       text += "P" + std::to_string(i + 1) + " (" + std::to_string(d.x) + "," +
               std::to_string(d.y) + ") actions " +
               std::to_string(probe->presses[i]) + " last: " + probe->last[i] +
@@ -41,7 +144,7 @@ void AttachInputProbe(cocos2d::Scene* scene) {
     label->setString(text + " | Tab: switch | key " +
                      std::to_string(probe->last_key));
   };
-  auto set = [probe, display](Key key, bool down) {
+  auto set = [probe, display, interact](Key key, bool down) {
     probe->last_key = static_cast<int>(key);
     if (key == Key::KEY_TAB && down) {
       probe->letters = !probe->letters;
@@ -100,8 +203,16 @@ void AttachInputProbe(cocos2d::Scene* scene) {
         probe->last[static_cast<unsigned>(b.player)] =
             names[static_cast<unsigned>(b.action)];
       probe->input.Set(b.player, b.action, down);
-      for (auto p : probe->input.TakeRequests())
+      if (down && b.action != Action::Interact) {
+        constexpr Facing kFacingByAction[] = {Facing::Left, Facing::Right,
+                                              Facing::Up, Facing::Down};
+        probe->facing[static_cast<unsigned>(b.player)] =
+            kFacingByAction[static_cast<unsigned>(b.action)];
+      }
+      for (auto p : probe->input.TakeRequests()) {
         ++probe->presses[static_cast<unsigned>(p)];
+        if (interact) interact(p);
+      }
       break;
     }
     display();

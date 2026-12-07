@@ -83,7 +83,8 @@ bool AppDelegate::applicationDidFinishLaunching() {
     }
 
     // turn on display FPS
-    director->setDisplayStats(true);
+    const bool review_motion = std::getenv("KITCHEN_MOTION_REVIEW") != nullptr;
+    director->setDisplayStats(!review_motion);
 
     // set FPS. the default value is 1.0/60 if you don't call this
     director->setAnimationInterval(1.0f / 60);
@@ -110,10 +111,12 @@ bool AppDelegate::applicationDidFinishLaunching() {
     register_all_packages();
 
     // create a scene. it's an autorelease object
-    auto scene = HelloWorld::createScene();
+    auto scene = review_motion ? cocos2d::Scene::create() : HelloWorld::createScene();
 
     // run
-    if (std::getenv("KITCHEN_INPUT_PROBE")) kitchen::AttachInputProbe(scene);
+    if (review_motion || std::getenv("KITCHEN_INPUT_PROBE")) {
+        kitchen::AttachInputProbe(scene, review_motion);
+    }
     director->runWithScene(scene);
 
     return true;

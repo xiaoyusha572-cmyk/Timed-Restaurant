@@ -1,0 +1,88 @@
+#ifndef TIMED_RESTAURANT_CLASSES_PLAYER_PLAYER_MOTION_H_
+#define TIMED_RESTAURANT_CLASSES_PLAYER_PLAYER_MOTION_H_
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#include "Map/KitchenMap.h"
+#include "Player/DualInput.h"
+
+namespace kitchen {
+// Position is the center of a marker, measured in design-space points.
+struct PlayerPosition {
+  float x;
+  float y;
+};
+
+// Advances one player inside the review area's center-coordinate bounds.
+// Direction comes from DualInput (each component is -1, 0, or 1).
+inline PlayerPosition AdvancePlayer(PlayerPosition position,
+                                    Direction direction, float seconds,
+                                    PlayerPosition minimum,
+                                    PlayerPosition maximum) {
+  constexpr float kSpeed = 80.0f;
+  if (!(seconds > 0) || !std::isfinite(seconds)) return position;
+  const float length =
+      std::sqrt(direction.x * direction.x + direction.y * direction.y);
+  if (length == 0) return position;
+  const float step = kSpeed * seconds / length;
+  return {
+      std::max(minimum.x, std::min(maximum.x, position.x + direction.x * step)),
+      std::max(minimum.y,
+               std::min(maximum.y, position.y + direction.y * step))};
+}
+// Map-local coordinates, with the origin at the bottom left of tile (0, 0).
+constexpr int kTileSize = 40;
+constexpr int kFootRadius = 10;
+
+inline int FirstFootCell(float center) {
+  return static_cast<int>(std::floor((center - kFootRadius) / kTileSize));
+}
+inline int LastFootCell(float center) {
+  return static_cast<int>(std::ceil((center + kFootRadius) / kTileSize)) - 1;
+}
+
+// Scan each crossed tile edge, including on long frames. Contact is allowed;
+// entering a solid tile is not. Both movement and station relocation use the
+// same half-open footprint.
+inline float SweepAxis(const KitchenMap& map, bool horizontal, float from,
+                       float to, float across) {
+  if (from == to) return from;
+  const int step = to > from ? 1 : -1;
+  const int first = step > 0 ? LastFootCell(from) : FirstFootCell(from);
+  const int last = step > 0 ? LastFootCell(to) : FirstFootCell(to);
+  for (int cell = first; cell != last;) {
+    cell += step;
+    for (int side = FirstFootCell(across); side <= LastFootCell(across);
+         ++side) {
+      if (!map.Walkable(horizontal ? Cell{cell, side} : Cell{side, cell})) {
+        return step > 0 ? cell * kTileSize - kFootRadius
+                        : (cell + 1) * kTileSize + kFootRadius;
+      }
+    }
+  }
+  return to;
+}
+
+inline PlayerPosition MoveOnMap(const KitchenMap& map, PlayerPosition from,
+                                Direction direction, float seconds) {
+  auto to = AdvancePlayer(
+      from, direction, seconds, {kFootRadius, kFootRadius},
+      {map.Width() * static_cast<float>(kTileSize) - kFootRadius,
+       map.Height() * static_cast<float>(kTileSize) - kFootRadius});
+  to.x = SweepAxis(map, true, from.x, to.x, from.y);
+  to.y = SweepAxis(map, false, from.y, to.y, to.x);
+  return to;
+}
+
+inline std::vector<Cell> PlayerFootprint(PlayerPosition position) {
+  std::vector<Cell> cells;
+  for (int y = FirstFootCell(position.y); y <= LastFootCell(position.y); ++y)
+    for (int x = FirstFootCell(position.x); x <= LastFootCell(position.x); ++x)
+      cells.push_back({x, y});
+  return cells;
+}
+}  // namespace kitchen
+
+#endif  // TIMED_RESTAURANT_CLASSES_PLAYER_PLAYER_MOTION_H_
