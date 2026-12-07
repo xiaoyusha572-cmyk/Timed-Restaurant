@@ -1,0 +1,107 @@
+name: Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Win32 ${{ matrix.configuration }}
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out game
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      - name: Check out official Cocos2d-x 4.0
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: cocos2d/cocos2d-x
+          ref: e3438ed3fd10a304b7ca2cd3dad9b29fead818d2
+          path: .ci/cocos2d-x
+          persist-credentials: false
+
+      - name: Install CMake and record environment
+        run: |
+          New-Item -ItemType Directory -Force ci-logs | Out-Null
+          python -m pip install --disable-pip-version-check cmake==4.3.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $cmakeBin = python -c "import cmake; print(cmake.CMAKE_BIN_DIR)"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $cmakeBin >> $env:GITHUB_PATH
+          & "$cmakeBin/cmake.exe" --version | Tee-Object ci-logs/environment.txt
+          python --version | Tee-Object -Append ci-logs/environment.txt
+          & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -products '*' -format json | Tee-Object -Append ci-logs/environment.txt
+
+      - name: Fetch matching dependencies and restore missing template assets
+        run: |
+          python .github/scripts/prepare-cocos.py .ci/cocos2d-x 2>&1 | Tee-Object ci-logs/dependencies.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Configure Win32 using HANDOFF flags
+        run: |
+          $sdk = (Resolve-Path .ci/cocos2d-x).Path
+          $pythonExe = (Get-Command python).Source
+          cmake -S . -B build-win32 -G 'Visual Studio 18 2026' -A Win32 '-DCMAKE_POLICY_VERSION_MINIMUM=3.5' '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW' '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded' "-DPYTHON_COMMAND=$pythonExe" "-DCOCOS2DX_ROOT_PATH=$sdk" 2>&1 | Tee-Object ci-logs/configure.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build KitchenGame
+        env:
+          BUILD_CONFIGURATION: ${{ matrix.configuration }}
+        run: |
+          cmake --build build-win32 --config $env:BUILD_CONFIGURATION --target KitchenGame -- /m:1 /nr:false "/bl:$PWD/ci-logs/build.binlog" 2>&1 | Tee-Object ci-logs/build.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify executable and runtime resources
+        env:
+          BUILD_CONFIGURATION: ${{ matrix.configuration }}
+        run: |
+          $output = "build-win32/bin/KitchenGame/$env:BUILD_CONFIGURATION"
+          foreach ($file in @('KitchenGame.exe', 'Resources/CloseNormal.png', 'Resources/CloseSelected.png', 'Resources/HelloWorld.png', 'Resources/fonts/Marker Felt.ttf')) {
+            if (-not (Test-Path (Join-Path $output $file))) { throw "Missing runtime file: $file" }
+          }
+          Get-ChildItem $output -Recurse | Select-Object FullName, Length | Out-File ci-logs/runtime-files.txt
+          Copy-Item licenses "$output/licenses" -Recurse
+          Copy-Item .ci/cocos2d-x/licenses "$output/licenses/cocos2d-x" -Recurse
+
+      - name: Upload executable, DLLs, resources and licenses
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: KitchenGame-Win32-${{ matrix.configuration }}
+          path: build-win32/bin/KitchenGame/${{ matrix.configuration }}/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Windows-build-logs-${{ matrix.configuration }}
+          path: |
+            ci-logs/
+            build-win32/CMakeCache.txt
+            build-win32/CMakeFiles/CMakeConfigureLog.yaml
+          if-no-files-found: warn
+          retention-days: 7

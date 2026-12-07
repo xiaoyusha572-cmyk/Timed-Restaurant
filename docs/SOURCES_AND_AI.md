@@ -26,3 +26,10 @@
 日期为本次整理登记日期。原始安装过程见组员保存的相关对话；此表不是完整对话记录。
 
 后续使用 AI 生成游戏代码时，每项记录实际生成日期、负责成员、对应文件或模块、验证方式、相关对话记录位置。按课程要求在期末提交涉及 AI 生成代码的相关对话，负责成员须能解释实现。
+
+## Windows 4.0 自动构建（2026-12-05）
+
+- 引擎与模板资源：官方 Cocos2d-x 4.0，`e3438ed3fd10a304b7ca2cd3dad9b29fead818d2`；模板图片、字体与图标由 CI 按需恢复，保留上游 licenses。
+- 预编译依赖：官方 `metal-support-22`，`14040dbbcc14c12e5783c43003d9e5890c82de26`，依据 4.0 的 external/config.json 获取；保留各组件许可，不能一概按引擎 MIT 处理。
+- GitHub 官方 actions/checkout、setup-python、upload-artifact 均固定到已核对的提交。
+- Codex 辅助：`.github/workflows/windows-build.yml`、`.github/scripts/prepare-cocos.py`、`docs/WINDOWS_CI.md` 及环境记录更新；核对 HANDOFF 与上游依赖、执行 Windows 云端构建。最终结果以 Actions 记录为准。相关对话为本次“检查 PR #2 并配置 Windows GitHub Actions”，由负责成员保存导出，期末按课程要求提交。

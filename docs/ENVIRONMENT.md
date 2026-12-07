@@ -2,7 +2,11 @@
 
 ## 统一版本
 
-当前约定使用 Cocos2d-x **3.17 原版标签** `cocos2d-x-3.17`，不与 3.17.2 或 4.0 混用。对应官方依赖标签为 `v3-deps-142`。
+本分支的 Windows KitchenGame 已按 PR #2 的 `HANDOFF.txt` 切换到 **Cocos2d-x 4.0 / Win32**，自动构建配置见 [WINDOWS_CI.md](WINDOWS_CI.md)。B 的本地验证环境为 VS 2026、CMake 4.3.1、Python 3.12；云端验证以 Actions 实际结果为准。macOS 4.0 尚未验证。
+
+以下为此前独立 3.17 示例的历史环境记录，不作为当前厨房工程的构建要求。
+
+此前约定使用 Cocos2d-x **3.17 原版标签** `cocos2d-x-3.17`，不与 3.17.2 或 4.0 混用。对应官方依赖标签为 `v3-deps-142`。
 
 - 引擎提交：`5c381d8ee60078b1ff8380b794836ea61d4ed2ee`
 - 依赖提交：`5f8bf9a10f7eb19a16261b92f74624b1b6521a82`
