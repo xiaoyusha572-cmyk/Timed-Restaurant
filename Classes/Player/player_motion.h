@@ -83,6 +83,21 @@ inline std::vector<Cell> PlayerFootprint(PlayerPosition position) {
       cells.push_back({x, y});
   return cells;
 }
+// Prefer the center lane, then check lanes touched by the feet.
+inline Cell InteractionCell(const KitchenMap& map, PlayerPosition position,
+                            Facing facing) {
+  const Cell center{static_cast<int>(position.x / kTileSize),
+                    static_cast<int>(position.y / kTileSize)};
+  if (map.StationInFront(center, facing)) return center;
+  const bool horizontal = facing == Facing::Left || facing == Facing::Right;
+  for (Cell foot : PlayerFootprint(position)) {
+    const Cell lane =
+        horizontal ? Cell{center.x, foot.y} : Cell{foot.x, center.y};
+    if (map.StationInFront(lane, facing)) return lane;
+  }
+  return center;
+}
+
 }  // namespace kitchen
 
 #endif  // TIMED_RESTAURANT_CLASSES_PLAYER_PLAYER_MOTION_H_

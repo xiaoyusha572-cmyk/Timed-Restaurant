@@ -63,4 +63,9 @@ int main() {
   assert(hands.Interact(Player::Two, *map, {3, 1}, Facing::Down, drop) ==
          InteractionOutcome::kAccepted);
   assert(hands.HeldItem(Player::Two) == kEmptyHand);
+  auto corner =
+      KitchenMap::Create(3, 3, {0, 0, 0, 0, 7, 0, 0, 0, 0}, {{{0, 0}, {2, 2}}});
+  assert(corner);
+  assert((InteractionCell(*corner, {90, 80}, Facing::Left) == Cell{2, 1}));
+  assert((InteractionCell(*corner, {90, 91}, Facing::Left) == Cell{2, 2}));
 }

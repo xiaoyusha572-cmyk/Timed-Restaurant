@@ -6,13 +6,14 @@
 #include <memory>
 #include <string>
 
+#include "FoodStation/food_station.h"
 #include "Player/DualInput.h"
 #include "Player/player_interaction.h"
 #include "Player/player_motion.h"
 #include "cocos2d.h"
 
 namespace kitchen {
-// Opt-in input review overlay. It observes keys without operating B's stove.
+// Opt-in review overlay with a separate test kitchen.
 void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
   using Key = cocos2d::EventKeyboard::KeyCode;
   struct Probe {
@@ -20,7 +21,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
     PlayerHands hands;
     std::array<Facing, 2> facing{{Facing::Right, Facing::Left}};
     std::array<std::string, 2> feedback;
-    bool item_at_station = true;
+    FoodStations stations;
     bool letters = false;
     int last_key = -1;
     std::array<std::string, 2> last{{"-", "-"}};
@@ -36,10 +37,17 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
   label->setPosition(240, show_motion ? 42 : 105);
   std::function<void(Player)> interact;
   if (show_motion) {
-    // Dedicated review layout: wall ahead of P1, station 7 ahead of P2.
+    // Review layout with two suppliers, a stove, and plating.
     std::vector<int> tiles(12 * 6, 0);
     tiles[2 * 12 + 5] = -1;
+    tiles[1 * 12 + 3] = 1;
+    tiles[1 * 12 + 10] = 2;
     tiles[2 * 12 + 8] = 7;
+    tiles[4 * 12 + 8] = 9;
+    probe->stations.AddStation(1, StationKind::Supply);
+    probe->stations.AddStation(2, StationKind::Supply);
+    probe->stations.AddStation(7, StationKind::Stove);
+    probe->stations.AddStation(9, StationKind::Plating);
     std::shared_ptr<KitchenMap> map =
         KitchenMap::Create(12, 6, std::move(tiles), {{{3, 2}, {10, 2}}});
     if (!map) return;
@@ -80,38 +88,52 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
     interact = [probe, markers, map](Player player) {
       const auto index = static_cast<unsigned>(player);
       const auto position = markers[index]->getPosition();
-      const Cell cell{static_cast<int>(position.x / kTileSize),
-                      static_cast<int>(position.y / kTileSize)};
-      auto handler = [probe](const StationRequest& request) -> StationReply {
-        constexpr int kSampleItem = 42;
-        if (request.held_item_id == kEmptyHand && probe->item_at_station) {
-          probe->item_at_station = false;
-          return {true, kSampleItem};
+      const Cell cell =
+          InteractionCell(*map, {position.x, position.y}, probe->facing[index]);
+      auto handler = [probe,
+                      index](const StationRequest& request) -> StationReply {
+        const auto result = probe->stations.TryInteract(
+            {static_cast<unsigned>(request.player), request.station_id,
+             request.held_item_id});
+        const char* feedback = "Station rejected request";
+        switch (result.status) {
+          case InteractionStatus::StartedHeating:
+            feedback = "Heating: take after 3s, burns at 6s";
+            break;
+          case InteractionStatus::StillHeating:
+            feedback = "Still heating";
+            break;
+          case InteractionStatus::StationEmpty:
+            feedback = "Station empty";
+            break;
+          case InteractionStatus::StationOccupied:
+            feedback = "Station occupied";
+            break;
+          case InteractionStatus::Discarded:
+            feedback = "Burned food cleared";
+            break;
+          case InteractionStatus::Taken:
+          case InteractionStatus::Supplied:
+            feedback = "Picked up";
+            break;
+          case InteractionStatus::Plated:
+            feedback = "Plated";
+            break;
+          default:
+            break;
         }
-        if (request.held_item_id == kSampleItem && !probe->item_at_station) {
-          probe->item_at_station = true;
-          return {true, kEmptyHand};
-        }
-        return {false, request.held_item_id};
+        probe->feedback[index] = feedback;
+        return {result.Accepted(), result.heldItem};
       };
       const auto outcome = probe->hands.Interact(player, *map, cell,
                                                  probe->facing[index], handler);
-      switch (outcome) {
-        case InteractionOutcome::kNoStation:
-          probe->feedback[index] = "No station ahead";
-          break;
-        case InteractionOutcome::kRejected:
-          probe->feedback[index] = "Station empty or occupied";
-          break;
-        case InteractionOutcome::kAccepted:
-          probe->feedback[index] = probe->hands.HeldItem(player) == kEmptyHand
-                                       ? "Placed"
-                                       : "Picked up";
-          break;
+      if (outcome == InteractionOutcome::kNoStation) {
+        probe->feedback[index] = "No station ahead";
       }
     };
     scene->schedule(
         [probe, markers, map](float seconds) {
+          probe->stations.Advance(seconds);
           for (unsigned i = 0; i < markers.size(); ++i) {
             auto marker = markers[i];
             auto position = MoveOnMap(
