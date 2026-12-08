@@ -1,0 +1,82 @@
+#pragma once
+
+#include <array>
+#include <unordered_map>
+
+#include "OrderFlow/order_flow.h"
+
+namespace kitchen {
+
+using StationId = int;
+using ItemId = int;
+
+constexpr ItemId kNoFoodItem = 0;
+
+enum class StationKind { Supply, Stove, Plating };
+enum class InteractionStatus {
+    Supplied,
+    StartedHeating,
+    Taken,
+    Plated,
+    Discarded,
+    UnknownStation,
+    InvalidHand,
+    HandOccupied,
+    StationEmpty,
+    StationOccupied,
+    StillHeating,
+    InvalidItem
+};
+
+struct InteractionRequest {
+    unsigned playerIndex; // A 的 Player::One / Two 分别对应 0 / 1。
+    StationId station;
+    ItemId heldItem;
+};
+
+struct InteractionResult {
+    InteractionStatus status;
+    ItemId heldItem;
+
+    // A 只在操作被接受时更新角色手持槽。
+    bool Accepted() const noexcept;
+};
+
+// B 管理物品的实际内容。A 用返回的物品编号同步角色手持槽。
+class FoodStations {
+public:
+    bool AddStation(StationId id, StationKind kind,
+                    Ingredient supplied = Ingredient::Meat);
+    InteractionResult TryInteract(const InteractionRequest& request);
+    // 使用 C 的 Advance 返回值，暂停时传入 0。
+    void Advance(double effectiveSeconds);
+    void Reset();
+
+    // 将餐盘交给 C 判定后，只有出餐成功才消耗该餐盘。
+    const Plate* GetPlate(ItemId id) const;
+    bool ConsumeServedPlate(unsigned playerIndex, ItemId id);
+
+private:
+    struct Item {
+        bool isPlate;
+        Plate contents;
+    };
+
+    struct Station {
+        StationKind kind;
+        Ingredient supplied;
+        ItemId item;
+        double elapsed;
+    };
+
+    ItemId CreateItem(bool isPlate, Plate contents);
+    InteractionStatus UseStove(Station& station, ItemId& hand);
+    InteractionStatus UsePlating(Station& station, ItemId& hand);
+
+    std::unordered_map<StationId, Station> stations_;
+    std::unordered_map<ItemId, Item> items_;
+    std::array<ItemId, 2> hands_{};
+    unsigned nextItem_ = 1;
+};
+
+} // namespace kitchen
