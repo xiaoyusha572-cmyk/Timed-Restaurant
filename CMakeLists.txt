@@ -131,6 +131,10 @@ else()
     target_link_libraries(${APP_NAME} -Wl,--whole-archive cpp_android_spec -Wl,--no-whole-archive)
 endif()
 
+target_sources(${APP_NAME} PRIVATE
+    Classes/FoodStation/food_station.cpp
+    Classes/FoodStation/food_station.h
+)
 target_link_libraries(${APP_NAME} cocos2d)
 if(MSVC)
     target_compile_options(${APP_NAME} PRIVATE /utf-8)
@@ -161,4 +165,20 @@ endif()
 if(LINUX OR WINDOWS)
     cocos_get_resource_path(APP_RES_DIR ${APP_NAME})
     cocos_copy_target_res(${APP_NAME} LINK_TO ${APP_RES_DIR} FOLDERS ${GAME_RES_FOLDER})
+endif()
+
+option(TIMED_RESTAURANT_BUILD_FOOD_TESTS "Build food station contract tests" OFF)
+if(TIMED_RESTAURANT_BUILD_FOOD_TESTS)
+    enable_testing()
+    add_executable(food_station_contract
+        tests/food_station_contract.cpp
+        Classes/FoodStation/food_station.cpp
+        Classes/OrderFlow/order_flow.cpp
+    )
+    target_include_directories(food_station_contract PRIVATE Classes)
+    target_compile_features(food_station_contract PRIVATE cxx_std_11)
+    if(MSVC)
+        target_compile_options(food_station_contract PRIVATE /utf-8)
+    endif()
+    add_test(NAME food_station_contract COMMAND food_station_contract)
 endif()
