@@ -37,19 +37,36 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
   label->setPosition(240, show_motion ? 42 : 105);
   std::function<void(Player)> interact;
   if (show_motion) {
-    // Review layout with two suppliers, a stove, and plating.
-    std::vector<int> tiles(12 * 6, 0);
-    tiles[2 * 12 + 5] = -1;
-    tiles[1 * 12 + 3] = 1;
-    tiles[1 * 12 + 10] = 2;
-    tiles[2 * 12 + 8] = 7;
-    tiles[4 * 12 + 8] = 9;
-    probe->stations.AddStation(1, StationKind::Supply);
-    probe->stations.AddStation(2, StationKind::Supply);
+    constexpr int kWidth = 12;
+    constexpr int kHeight = 6;
+    constexpr int kChopStation = 6;
+    constexpr int kServeStation = 10;
+    struct Placement {
+      int id;
+      Cell cell;
+      const char* label;
+    };
+    constexpr Placement kPlacements[] = {
+        {1, {3, 1}, "Meat"},
+        {2, {10, 1}, "Tomato"},
+        {3, {2, 4}, "Lettuce"},
+        {kChopStation, {5, 4}, "Chop*"},
+        {7, {8, 2}, "Stove"},
+        {9, {8, 4}, "Plate"},
+        {kServeStation, {10, 4}, "Serve*"},
+    };
+    std::vector<int> tiles(kWidth * kHeight, 0);
+    tiles[2 * kWidth + 5] = -1;
+    for (const auto& placement : kPlacements) {
+      tiles[placement.cell.y * kWidth + placement.cell.x] = placement.id;
+    }
+    probe->stations.AddStation(1, StationKind::Supply, Ingredient::Meat);
+    probe->stations.AddStation(2, StationKind::Supply, Ingredient::Tomato);
+    probe->stations.AddStation(3, StationKind::Supply, Ingredient::Lettuce);
     probe->stations.AddStation(7, StationKind::Stove);
     probe->stations.AddStation(9, StationKind::Plating);
-    std::shared_ptr<KitchenMap> map =
-        KitchenMap::Create(12, 6, std::move(tiles), {{{3, 2}, {10, 2}}});
+    std::shared_ptr<KitchenMap> map = KitchenMap::Create(
+        kWidth, kHeight, std::move(tiles), {{{3, 2}, {10, 2}}});
     if (!map) return;
     auto board = cocos2d::DrawNode::create();
     board->setPosition(0, 80);
@@ -66,6 +83,14 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
                               static_cast<float>((y + 1) * kTileSize)},
                              color);
       }
+    }
+    for (const auto& placement : kPlacements) {
+      auto* caption =
+          cocos2d::Label::createWithSystemFont(placement.label, "Arial", 10);
+      if (!caption) continue;
+      caption->setPosition((placement.cell.x + 0.5f) * kTileSize,
+                           (placement.cell.y + 0.5f) * kTileSize);
+      board->addChild(caption);
     }
     std::array<cocos2d::Label*, 2> markers{};
     for (unsigned i = 0; i < markers.size(); ++i) {
@@ -92,6 +117,11 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
           InteractionCell(*map, {position.x, position.y}, probe->facing[index]);
       auto handler = [probe,
                       index](const StationRequest& request) -> StationReply {
+        if (request.station_id == kChopStation ||
+            request.station_id == kServeStation) {
+          probe->feedback[index] = "Station connection pending";
+          return {false, request.held_item_id};
+        }
         const auto result = probe->stations.TryInteract(
             {static_cast<unsigned>(request.player), request.station_id,
              request.held_item_id});
