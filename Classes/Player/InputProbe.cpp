@@ -13,6 +13,11 @@
 #include "cocos2d.h"
 
 namespace kitchen {
+namespace {
+constexpr int kChopStation = 6;
+constexpr int kServeStation = 10;
+}  // namespace
+
 // Opt-in review overlay with a separate test kitchen.
 void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
   using Key = cocos2d::EventKeyboard::KeyCode;
@@ -39,8 +44,6 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
   if (show_motion) {
     constexpr int kWidth = 12;
     constexpr int kHeight = 6;
-    constexpr int kChopStation = 6;
-    constexpr int kServeStation = 10;
     struct Placement {
       int id;
       Cell cell;
