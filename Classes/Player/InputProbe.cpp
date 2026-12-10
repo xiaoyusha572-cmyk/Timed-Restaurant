@@ -53,7 +53,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
         {1, {3, 1}, "Meat"},
         {2, {10, 1}, "Tomato"},
         {3, {2, 4}, "Lettuce"},
-        {kChopStation, {5, 4}, "Chop*"},
+        {kChopStation, {5, 4}, "Chop"},
         {7, {8, 2}, "Stove"},
         {9, {8, 4}, "Plate"},
         {kServeStation, {10, 4}, "Serve*"},
@@ -66,6 +66,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
     probe->stations.AddStation(1, StationKind::Supply, Ingredient::Meat);
     probe->stations.AddStation(2, StationKind::Supply, Ingredient::Tomato);
     probe->stations.AddStation(3, StationKind::Supply, Ingredient::Lettuce);
+    probe->stations.AddStation(kChopStation, StationKind::CuttingBoard);
     probe->stations.AddStation(7, StationKind::Stove);
     probe->stations.AddStation(9, StationKind::Plating);
     std::shared_ptr<KitchenMap> map = KitchenMap::Create(
@@ -120,8 +121,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
           InteractionCell(*map, {position.x, position.y}, probe->facing[index]);
       auto handler = [probe,
                       index](const StationRequest& request) -> StationReply {
-        if (request.station_id == kChopStation ||
-            request.station_id == kServeStation) {
+        if (request.station_id == kServeStation) {
           probe->feedback[index] = "Station connection pending";
           return {false, request.held_item_id};
         }
@@ -130,6 +130,12 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
              request.held_item_id});
         const char* feedback = "Station rejected request";
         switch (result.status) {
+          case InteractionStatus::PlacedForChopping:
+            feedback = "Ingredient placed: interact to chop";
+            break;
+          case InteractionStatus::Chopped:
+            feedback = "Chopped: interact to pick up";
+            break;
           case InteractionStatus::StartedHeating:
             feedback = "Heating: take after 3s, burns at 6s";
             break;
