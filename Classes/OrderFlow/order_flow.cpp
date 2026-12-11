@@ -38,14 +38,14 @@ const char* StepName(Step step) {
     return "Unknown step";
 }
 
-namespace {
-
 const Recipe* FindRecipe(const std::string& id) {
     const auto& recipes = Recipes();
     const auto found = std::find_if(recipes.begin(), recipes.end(),
         [&id](const Recipe& recipe) { return recipe.id == id; });
     return found == recipes.end() ? nullptr : &*found;
 }
+
+namespace {
 
 bool IsPositiveDuration(double seconds) {
     return std::isfinite(seconds) && seconds > 0.0;
@@ -81,6 +81,8 @@ bool MatchesRecipe(const Plate& plate, const Recipe& recipe) {
     return true;
 }
 
+} // namespace
+
 const Recipe* RecognizeRecipe(const Plate& plate) {
     const auto& recipes = Recipes();
     const auto found = std::find_if(recipes.begin(), recipes.end(),
@@ -88,9 +90,7 @@ const Recipe* RecognizeRecipe(const Plate& plate) {
     return found == recipes.end() ? nullptr : &*found;
 }
 
-} // namespace
-
-// 开局前先检查设置和初始订单，全部有效才开始新的一局。
+// 开局前检查设置和整局的订单，全部有效才开始新的一局。
 bool OrderFlow::Start(const RoundConfig& config) {
     if (!IsPositiveDuration(config.timeLimit) || config.targetScore < 0) {
         return false;
@@ -107,11 +107,24 @@ bool OrderFlow::Start(const RoundConfig& config) {
                                  OrderStatus::Active});
     }
 
+    double previousOpen = 0.0;
+    for (const auto& scheduled : config.scheduledOrders) {
+        if (!IsPositiveDuration(scheduled.opensAtSeconds) ||
+            scheduled.opensAtSeconds < previousOpen ||
+            scheduled.opensAtSeconds >= config.timeLimit ||
+            !FindRecipe(scheduled.order.recipeId) ||
+            !IsPositiveDuration(scheduled.order.timeLimit)) {
+            return false;
+        }
+        previousOpen = scheduled.opensAtSeconds;
+    }
+
     auto nextConfig = config;
     config_ = std::move(nextConfig);
     orders_ = std::move(initialOrders);
     status_ = RoundStatus::Running;
-    remainingSeconds_ = config_.timeLimit;
+    elapsedSeconds_ = 0.0;
+    nextScheduledOrder_ = 0;
     score_ = 0;
     lastDelivery_ = {DeliveryStatus::None, 0, 0};
     return true;
@@ -145,26 +158,43 @@ double OrderFlow::Advance(double elapsedSeconds) {
     }
 
     // 如果这一帧跨过结束时间，只计算到本局结束为止。
-    const double appliedSeconds = std::min(elapsedSeconds, remainingSeconds_);
-    remainingSeconds_ -= appliedSeconds;
+    const double appliedSeconds =
+        std::min(elapsedSeconds, config_.timeLimit - elapsedSeconds_);
+    elapsedSeconds_ = std::min(config_.timeLimit, elapsedSeconds_ + appliedSeconds);
+    const bool roundFinished = elapsedSeconds_ == config_.timeLimit;
     for (auto& order : orders_) {
-        if (order.status != OrderStatus::Active) {
-            continue;
-        }
-
-        order.remainingSeconds = std::max(0.0, order.remainingSeconds - appliedSeconds);
-        // 订单时间先用完算超时，关卡先结束就关闭订单。
-        if (order.remainingSeconds == 0.0) {
-            order.status = OrderStatus::Expired;
-        } else if (remainingSeconds_ == 0.0) {
-            order.status = OrderStatus::Closed;
+        if (order.status == OrderStatus::Active) {
+            AgeOrder(order, appliedSeconds, roundFinished);
         }
     }
 
-    if (remainingSeconds_ == 0.0) {
+    while (nextScheduledOrder_ < config_.scheduledOrders.size()) {
+        const auto& scheduled = config_.scheduledOrders[nextScheduledOrder_];
+        if (scheduled.opensAtSeconds > elapsedSeconds_) {
+            break;
+        }
+        Order order{orders_.size() + 1, FindRecipe(scheduled.order.recipeId),
+                    scheduled.order.timeLimit, OrderStatus::Active};
+        // 帧间跨过生成时刻时，新订单只扣掉生成后经过的时间。
+        AgeOrder(order, elapsedSeconds_ - scheduled.opensAtSeconds, roundFinished);
+        orders_.push_back(order);
+        ++nextScheduledOrder_;
+    }
+
+    if (roundFinished) {
         status_ = RoundStatus::Finished;
     }
     return appliedSeconds;
+}
+
+void OrderFlow::AgeOrder(Order& order, double seconds, bool roundFinished) {
+    order.remainingSeconds = std::max(0.0, order.remainingSeconds - seconds);
+    // 订单时间先用完算超时，关卡先结束就关闭订单。
+    if (order.remainingSeconds == 0.0) {
+        order.status = OrderStatus::Expired;
+    } else if (roundFinished) {
+        order.status = OrderStatus::Closed;
+    }
 }
 
 // 局中新增的订单，从加入时开始单独倒计时。
@@ -183,6 +213,10 @@ OrderId OrderFlow::AddOrder(const OrderSeed& seed) {
 
 // 出餐时先检查这一盘是什么菜，再找一张还能交付的订单。
 DeliveryResult OrderFlow::SubmitPlate(const Plate& plate) {
+    return SubmitPlate(plate, [] { return true; });
+}
+
+DeliveryResult OrderFlow::SubmitPlate(const Plate& plate, const std::function<bool()>& consume) {
     if (status_ != RoundStatus::Running) {
         return RecordDelivery(DeliveryStatus::RoundInactive);
     }
@@ -216,6 +250,9 @@ DeliveryResult OrderFlow::SubmitPlate(const Plate& plate) {
         return RecordDelivery(expired ? DeliveryStatus::OrderExpired
                                       : DeliveryStatus::NoActiveOrder);
     }
+    if (!consume || !consume()) {
+        return RecordDelivery(DeliveryStatus::PlateUnavailable);
+    }
     matchingOrder->status = OrderStatus::Served;
     score_ += recipe->points;
     return RecordDelivery(DeliveryStatus::Served, matchingOrder->id, recipe->points);
@@ -224,7 +261,7 @@ DeliveryResult OrderFlow::SubmitPlate(const Plate& plate) {
 // 把界面要显示的时间、分数、订单和出餐提示放在一起。
 HudSnapshot OrderFlow::GetHud() const {
     const bool targetReached = status_ != RoundStatus::Ready && score_ >= config_.targetScore;
-    HudSnapshot snapshot{status_, remainingSeconds_, score_, config_.targetScore,
+    HudSnapshot snapshot{status_, config_.timeLimit - elapsedSeconds_, score_, config_.targetScore,
                          targetReached, {}, lastDelivery_};
     snapshot.orders.reserve(orders_.size());
     for (const auto& order : orders_) {

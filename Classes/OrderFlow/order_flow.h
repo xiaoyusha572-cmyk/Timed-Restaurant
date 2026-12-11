@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,8 @@ struct Recipe {
 };
 
 const std::vector<Recipe>& Recipes();
+const Recipe* FindRecipe(const std::string& id);
+const Recipe* RecognizeRecipe(const Plate& plate);
 const char* IngredientName(Ingredient ingredient);
 const char* StepName(Step step);
 
@@ -40,10 +43,16 @@ struct OrderSeed {
     double timeLimit; // 从订单出现开始算，单位是秒。
 };
 
+struct ScheduledOrder {
+    double opensAtSeconds; // 从开局到这张订单出现的秒数。
+    OrderSeed order;
+};
+
 struct RoundConfig {
     double timeLimit; // 整局时长，单位是秒。
     int targetScore;
     std::vector<OrderSeed> orders;
+    std::vector<ScheduledOrder> scheduledOrders; // 按出现时间排列，同一时刻按配置顺序出现。
 };
 
 enum class OrderStatus { Active, Served, Expired, Closed };
@@ -55,7 +64,8 @@ enum class DeliveryStatus {
     Burned,
     InvalidRecipe,
     OrderExpired,
-    NoActiveOrder
+    NoActiveOrder,
+    PlateUnavailable
 };
 
 struct DeliveryResult {
@@ -98,7 +108,10 @@ public:
 
     // 工位收到 Served 后，才把交出去的餐盘收走。
     DeliveryResult SubmitPlate(const Plate& plate);
+    // 找到有效订单后执行回调。回调只操作餐盘，返回成功才结算订单和分数。
+    DeliveryResult SubmitPlate(const Plate& plate, const std::function<bool()>& consume);
 
+    RoundStatus Status() const { return status_; }
     HudSnapshot GetHud() const;
 
 private:
@@ -109,12 +122,14 @@ private:
         OrderStatus status;
     };
 
+    static void AgeOrder(Order& order, double seconds, bool roundFinished);
     DeliveryResult RecordDelivery(DeliveryStatus status, OrderId id = 0,
                                   int points = 0);
 
     RoundConfig config_{};
     RoundStatus status_ = RoundStatus::Ready;
-    double remainingSeconds_ = 0.0;
+    double elapsedSeconds_ = 0.0;
+    std::size_t nextScheduledOrder_ = 0;
     long long score_ = 0;
     std::vector<Order> orders_;
     DeliveryResult lastDelivery_{DeliveryStatus::None, 0, 0};

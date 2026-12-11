@@ -70,12 +70,19 @@ static int register_all_packages()
 }
 
 bool AppDelegate::applicationDidFinishLaunching() {
+    const bool review_motion = std::getenv("KITCHEN_MOTION_REVIEW") != nullptr;
+    const bool review_input = std::getenv("KITCHEN_INPUT_PROBE") != nullptr;
+    const bool show_kitchen = review_motion || !review_input;
+    const Size resolution = show_kitchen ? Size(480, 440) : designResolutionSize;
+
     // initialize director
     auto director = Director::getInstance();
     auto glview = director->getOpenGLView();
     if(!glview) {
 #if (CC_TARGET_PLATFORM == CC_PLATFORM_WIN32) || (CC_TARGET_PLATFORM == CC_PLATFORM_MAC) || (CC_TARGET_PLATFORM == CC_PLATFORM_LINUX)
-        glview = GLViewImpl::createWithRect(std::getenv("KITCHEN_INPUT_PROBE") ? "KitchenGame - P1 P2 Input Test" : "KitchenGame", cocos2d::Rect(0, 0, designResolutionSize.width, designResolutionSize.height));
+        glview = GLViewImpl::createWithRect(
+            show_kitchen ? "KitchenGame" : "KitchenGame - P1 P2 Input Test",
+            cocos2d::Rect(0, 0, resolution.width, resolution.height));
 #else
         glview = GLViewImpl::create("KitchenGame");
 #endif
@@ -83,40 +90,38 @@ bool AppDelegate::applicationDidFinishLaunching() {
     }
 
     // turn on display FPS
-    const bool review_motion = std::getenv("KITCHEN_MOTION_REVIEW") != nullptr;
-    director->setDisplayStats(!review_motion);
+    director->setDisplayStats(!show_kitchen);
 
     // set FPS. the default value is 1.0/60 if you don't call this
     director->setAnimationInterval(1.0f / 60);
 
     // Set the design resolution
-    glview->setDesignResolutionSize(designResolutionSize.width, designResolutionSize.height, ResolutionPolicy::NO_BORDER);
+    glview->setDesignResolutionSize(resolution.width, resolution.height,
+                                    ResolutionPolicy::NO_BORDER);
     auto frameSize = glview->getFrameSize();
     // if the frame's height is larger than the height of medium size.
     if (frameSize.height > mediumResolutionSize.height)
     {        
-        director->setContentScaleFactor(MIN(largeResolutionSize.height/designResolutionSize.height, largeResolutionSize.width/designResolutionSize.width));
+        director->setContentScaleFactor(MIN(largeResolutionSize.height/resolution.height, largeResolutionSize.width/resolution.width));
     }
     // if the frame's height is larger than the height of small size.
     else if (frameSize.height > smallResolutionSize.height)
     {        
-        director->setContentScaleFactor(MIN(mediumResolutionSize.height/designResolutionSize.height, mediumResolutionSize.width/designResolutionSize.width));
+        director->setContentScaleFactor(MIN(mediumResolutionSize.height/resolution.height, mediumResolutionSize.width/resolution.width));
     }
     // if the frame's height is smaller than the height of medium size.
     else
     {        
-        director->setContentScaleFactor(MIN(smallResolutionSize.height/designResolutionSize.height, smallResolutionSize.width/designResolutionSize.width));
+        director->setContentScaleFactor(MIN(smallResolutionSize.height/resolution.height, smallResolutionSize.width/resolution.width));
     }
 
     register_all_packages();
 
     // create a scene. it's an autorelease object
-    auto scene = review_motion ? cocos2d::Scene::create() : HelloWorld::createScene();
+    auto scene = show_kitchen ? cocos2d::Scene::create() : HelloWorld::createScene();
 
     // run
-    if (review_motion || std::getenv("KITCHEN_INPUT_PROBE")) {
-        kitchen::AttachInputProbe(scene, review_motion);
-    }
+    kitchen::AttachInputProbe(scene, show_kitchen);
     director->runWithScene(scene);
 
     return true;

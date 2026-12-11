@@ -64,6 +64,7 @@ list(APPEND GAME_SOURCE
 list(APPEND GAME_HEADER
      Classes/AppDelegate.h
      Classes/HelloWorldScene.h
+     Classes/OrderFlow/kitchen_round.h
      Classes/OrderFlow/order_flow.h
      )
 
@@ -168,18 +169,20 @@ if(LINUX OR WINDOWS)
     cocos_copy_target_res(${APP_NAME} LINK_TO ${APP_RES_DIR} FOLDERS ${GAME_RES_FOLDER})
 endif()
 
-option(TIMED_RESTAURANT_BUILD_FOOD_TESTS "Build food station contract tests" OFF)
+option(TIMED_RESTAURANT_BUILD_FOOD_TESTS "Build food station and order contract tests" OFF)
 if(TIMED_RESTAURANT_BUILD_FOOD_TESTS)
     enable_testing()
-    add_executable(food_station_contract
-        tests/food_station_contract.cpp
-        Classes/FoodStation/food_station.cpp
-        Classes/OrderFlow/order_flow.cpp
-    )
-    target_include_directories(food_station_contract PRIVATE Classes)
-    target_compile_features(food_station_contract PRIVATE cxx_std_11)
-    if(MSVC)
-        target_compile_options(food_station_contract PRIVATE /utf-8)
-    endif()
-    add_test(NAME food_station_contract COMMAND food_station_contract)
+    foreach(contract food_station_contract order_flow_contract)
+        add_executable(${contract}
+            tests/${contract}.cpp
+            Classes/FoodStation/food_station.cpp
+            Classes/OrderFlow/order_flow.cpp
+        )
+        target_include_directories(${contract} PRIVATE Classes)
+        target_compile_features(${contract} PRIVATE cxx_std_11)
+        if(MSVC)
+            target_compile_options(${contract} PRIVATE /utf-8)
+        endif()
+        add_test(NAME ${contract} COMMAND ${contract})
+    endforeach()
 endif()

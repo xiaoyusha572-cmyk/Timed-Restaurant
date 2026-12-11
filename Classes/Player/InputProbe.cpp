@@ -2,11 +2,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <string>
 
-#include "FoodStation/food_station.h"
+#include "OrderFlow/kitchen_round.h"
 #include "Player/DualInput.h"
 #include "Player/player_interaction.h"
 #include "Player/player_motion.h"
@@ -15,7 +16,32 @@
 namespace kitchen {
 namespace {
 constexpr int kChopStation = 6;
+constexpr int kStoveStation = 7;
 constexpr int kServeStation = 10;
+
+std::string SecondsText(double seconds) {
+  return std::to_string(static_cast<int>(std::ceil(seconds))) + "s";
+}
+
+void SetText(cocos2d::Label* label, const std::string& text) {
+  if (label->getString() != text) label->setString(text);
+}
+
+std::string DeliveryFeedback(const DeliveryResult& result) {
+  switch (result.status) {
+    case DeliveryStatus::Served:
+      return "Served #" + std::to_string(result.orderId) + " +" +
+             std::to_string(result.points);
+    case DeliveryStatus::RoundInactive: return "Round stopped";
+    case DeliveryStatus::Burned: return "Burned food";
+    case DeliveryStatus::InvalidRecipe: return "Plate does not match a recipe";
+    case DeliveryStatus::OrderExpired: return "Order expired";
+    case DeliveryStatus::NoActiveOrder: return "No order for this dish";
+    case DeliveryStatus::PlateUnavailable: return "Bring a plate to serve";
+    case DeliveryStatus::None: return "";
+  }
+  return "";
+}
 }  // namespace
 
 // Opt-in review overlay with a separate test kitchen.
@@ -26,7 +52,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
     PlayerHands hands;
     std::array<Facing, 2> facing{{Facing::Right, Facing::Left}};
     std::array<std::string, 2> feedback;
-    FoodStations stations;
+    KitchenRound round;
     bool letters = false;
     int last_key = -1;
     std::array<std::string, 2> last{{"-", "-"}};
@@ -41,7 +67,19 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
   }
   label->setPosition(240, show_motion ? 42 : 105);
   std::function<void(Player)> interact;
+  std::function<void()> refresh_round;
+  std::function<void()> restart_round;
   if (show_motion) {
+    // 开局有三道菜，随后按局内时间加单。暂停时出单时间也停住。
+    const RoundConfig config{
+        150.0, 75,
+        {{"grilled-meat", 70.0}, {"roasted-tomato", 95.0},
+         {"garden-salad", 100.0}},
+        {{35.0, {"grilled-meat", 65.0}},
+         {55.0, {"roasted-tomato", 75.0}},
+         {75.0, {"garden-salad", 70.0}}}};
+    if (!probe->round.Start(config)) return;
+
     constexpr int kWidth = 12;
     constexpr int kHeight = 6;
     struct Placement {
@@ -54,21 +92,22 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
         {2, {10, 1}, "Tomato"},
         {3, {2, 4}, "Lettuce"},
         {kChopStation, {5, 4}, "Chop"},
-        {7, {8, 2}, "Stove"},
+        {kStoveStation, {8, 2}, "Stove"},
         {9, {8, 4}, "Plate"},
-        {kServeStation, {10, 4}, "Serve*"},
+        {kServeStation, {10, 4}, "Serve"},
     };
     std::vector<int> tiles(kWidth * kHeight, 0);
     tiles[2 * kWidth + 5] = -1;
     for (const auto& placement : kPlacements) {
       tiles[placement.cell.y * kWidth + placement.cell.x] = placement.id;
     }
-    probe->stations.AddStation(1, StationKind::Supply, Ingredient::Meat);
-    probe->stations.AddStation(2, StationKind::Supply, Ingredient::Tomato);
-    probe->stations.AddStation(3, StationKind::Supply, Ingredient::Lettuce);
-    probe->stations.AddStation(kChopStation, StationKind::CuttingBoard);
-    probe->stations.AddStation(7, StationKind::Stove);
-    probe->stations.AddStation(9, StationKind::Plating);
+    auto& stations = probe->round.Stations();
+    stations.AddStation(1, StationKind::Supply, Ingredient::Meat);
+    stations.AddStation(2, StationKind::Supply, Ingredient::Tomato);
+    stations.AddStation(3, StationKind::Supply, Ingredient::Lettuce);
+    stations.AddStation(kChopStation, StationKind::CuttingBoard);
+    stations.AddStation(kStoveStation, StationKind::Stove);
+    stations.AddStation(9, StationKind::Plating);
     std::shared_ptr<KitchenMap> map = KitchenMap::Create(
         kWidth, kHeight, std::move(tiles), {{{3, 2}, {10, 2}}});
     if (!map) return;
@@ -108,12 +147,83 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
       marker->setAnchorPoint({0.5f, 0.5f});
       marker->setTextColor(i == 0 ? cocos2d::Color4B::YELLOW
                                   : cocos2d::Color4B::GREEN);
-      auto spawn = map->Spawn(i);
-      marker->setPosition((spawn.x + 0.5f) * kTileSize,
-                          (spawn.y + 0.5f) * kTileSize);
       board->addChild(marker);
       markers[i] = marker;
     }
+    auto place_players = [markers, map]() {
+      for (unsigned i = 0; i < markers.size(); ++i) {
+        const auto spawn = map->Spawn(i);
+        markers[i]->setPosition((spawn.x + 0.5f) * kTileSize,
+                                (spawn.y + 0.5f) * kTileSize);
+      }
+    };
+    place_players();
+
+    const float top = cocos2d::Director::getInstance()->getVisibleSize().height;
+    auto add_hud_label = [scene](float x, float y, float size) {
+      auto* text = cocos2d::Label::createWithSystemFont(" ", "Arial", size);
+      if (text) {
+        text->setAnchorPoint({0, 1});
+        text->setPosition(x, y);
+        scene->addChild(text, 10);
+      }
+      return text;
+    };
+    auto* header = add_hud_label(12, top - 7, 21);
+    auto* left_orders = add_hud_label(12, top - 36, 15);
+    auto* right_orders = add_hud_label(246, top - 36, 15);
+    auto* recipe_help = add_hud_label(12, 341, 12);
+    auto* stove_status = add_hud_label(12, 71, 14);
+    if (!header || !left_orders || !right_orders || !recipe_help || !stove_status) {
+      return;
+    }
+    SetText(recipe_help,
+            "Meat: heat   |   Tomato: chop then heat   |   Salad: chop both vegetables");
+    refresh_round = [probe, header, left_orders, right_orders, stove_status]() {
+      const auto hud = probe->round.GetHud();
+      std::string heading = "Time " + SecondsText(hud.remainingSeconds) +
+                            "   Score " + std::to_string(hud.score) + "/" +
+                            std::to_string(hud.targetScore);
+      if (hud.status == RoundStatus::Paused) heading += "   PAUSED";
+      if (hud.status == RoundStatus::Finished) {
+        heading += hud.targetReached ? "   TARGET REACHED" : "   ROUND OVER";
+      }
+      SetText(header, heading);
+
+      std::array<std::string, 2> columns;
+      unsigned count = 0;
+      for (const auto& order : hud.orders) {
+        if (order.status != OrderStatus::Active) continue;
+        auto& column = columns[count++ % columns.size()];
+        if (!column.empty()) column += '\n';
+        column += "#" + std::to_string(order.id) + "  " + order.recipe.name +
+                  "  " + SecondsText(order.remainingSeconds);
+      }
+      SetText(left_orders, count == 0 ? "No active orders" : columns[0]);
+      SetText(right_orders, columns[1]);
+
+      StationSnapshot stove{};
+      if (!probe->round.Stations().ReadStation(kStoveStation, stove)) return;
+      switch (stove.processing) {
+        case ProcessingStage::Heating:
+          SetText(stove_status, "Stove: heating " +
+              std::to_string(static_cast<int>(stove.progress * 100.0)) + "%");
+          break;
+        case ProcessingStage::Ready: SetText(stove_status, "Stove: ready"); break;
+        case ProcessingStage::Burned: SetText(stove_status, "Stove: burned"); break;
+        default: SetText(stove_status, "Stove: empty"); break;
+      }
+    };
+    restart_round = [probe, place_players]() {
+      if (!probe->round.Restart()) return;
+      probe->hands.Reset();
+      probe->input.Clear();
+      probe->input.SetPaused(false);
+      probe->facing = {{Facing::Right, Facing::Left}};
+      probe->feedback = {};
+      place_players();
+    };
+
     interact = [probe, markers, map](Player player) {
       const auto index = static_cast<unsigned>(player);
       const auto position = markers[index]->getPosition();
@@ -122,10 +232,14 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
       auto handler = [probe,
                       index](const StationRequest& request) -> StationReply {
         if (request.station_id == kServeStation) {
-          probe->feedback[index] = "Station connection pending";
-          return {false, request.held_item_id};
+          const auto result = probe->round.SubmitHeldPlate(
+              static_cast<unsigned>(request.player), request.held_item_id);
+          probe->feedback[index] = DeliveryFeedback(result);
+          return result.status == DeliveryStatus::Served
+                     ? StationReply{true, kEmptyHand}
+                     : StationReply{false, request.held_item_id};
         }
-        const auto result = probe->stations.TryInteract(
+        const auto result = probe->round.Stations().TryInteract(
             {static_cast<unsigned>(request.player), request.station_id,
              request.held_item_id});
         const char* feedback = "Station rejected request";
@@ -158,6 +272,9 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
           case InteractionStatus::Plated:
             feedback = "Plated";
             break;
+          case InteractionStatus::PlatePlaced:
+            feedback = "Plate returned to station";
+            break;
           default:
             break;
         }
@@ -171,17 +288,21 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
       }
     };
     scene->schedule(
-        [probe, markers, map](float seconds) {
-          probe->stations.Advance(seconds);
+        [probe, markers, map, refresh_round](float seconds) {
+          const double effective_seconds = probe->round.Advance(seconds);
           for (unsigned i = 0; i < markers.size(); ++i) {
             auto marker = markers[i];
             auto position = MoveOnMap(
                 *map, {marker->getPositionX(), marker->getPositionY()},
-                probe->input.Movement(static_cast<Player>(i)), seconds);
+                probe->input.Movement(static_cast<Player>(i)),
+                static_cast<float>(effective_seconds));
             marker->setPosition(position.x, position.y);
           }
+          probe->input.SetPaused(probe->round.Status() != RoundStatus::Running);
+          refresh_round();
         },
         "stage_two_motion");
+    refresh_round();
   }
   scene->addChild(label, 10);
   auto display = [probe, label, show_motion]() {
@@ -202,10 +323,27 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
               "\n";
     }
     text += probe->letters ? "P2: I J K L + U" : "P2: Arrows + Right Shift";
-    label->setString(text + " | Tab: switch | key " +
-                     std::to_string(probe->last_key));
+    if (show_motion) {
+      label->setString(text + "  |  P1: WASD + E  |  P: Pause  R: Restart");
+    } else {
+      label->setString(text + " | Tab: switch | key " +
+                       std::to_string(probe->last_key));
+    }
   };
-  auto set = [probe, display, interact](Key key, bool down) {
+  auto set = [probe, display, interact, show_motion, refresh_round,
+              restart_round](Key key, bool down) {
+    if (show_motion && !down && (key == Key::KEY_P || key == Key::KEY_R)) {
+      if (key == Key::KEY_P) {
+        probe->round.TogglePause();
+        probe->input.SetPaused(probe->round.Status() != RoundStatus::Running);
+      } else {
+        restart_round();
+      }
+      refresh_round();
+      display();
+      return;
+    }
+    if (show_motion && probe->round.Status() != RoundStatus::Running) return;
     probe->last_key = static_cast<int>(key);
     if (key == Key::KEY_TAB && down) {
       probe->letters = !probe->letters;
@@ -274,6 +412,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
         ++probe->presses[static_cast<unsigned>(p)];
         if (interact) interact(p);
       }
+      if (refresh_round) refresh_round();
       break;
     }
     display();
