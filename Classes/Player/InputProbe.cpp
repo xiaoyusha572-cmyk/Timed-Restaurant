@@ -59,13 +59,15 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
     std::array<unsigned, 2> presses{};
   };
   auto probe = std::make_shared<Probe>();
-  auto label =
-      cocos2d::Label::createWithTTF("P1 / P2", "fonts/Marker Felt.ttf", 15);
+  auto label = show_motion
+      ? cocos2d::Label::createWithSystemFont("P1 / P2", "Arial", 13)
+      : cocos2d::Label::createWithTTF("P1 / P2", "fonts/Marker Felt.ttf", 15);
   if (!label) {
     cocos2d::log("Input probe font unavailable");
     return;
   }
-  label->setPosition(240, show_motion ? 42 : 105);
+  if (show_motion) label->setAnchorPoint({0.5f, 1.0f});
+  label->setPosition(240, show_motion ? 50 : 105);
   std::function<void(Player)> interact;
   std::function<void()> refresh_round;
   std::function<void()> restart_round;
