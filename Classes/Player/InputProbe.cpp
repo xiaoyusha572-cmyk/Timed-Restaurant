@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <string>
 
 #include "FoodStation/food_station.h"
+#include "Map/review_levels.h"
 #include "Player/DualInput.h"
 #include "Player/player_interaction.h"
 #include "Player/player_motion.h"
@@ -71,13 +73,31 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
     probe->stations.AddStation(9, StationKind::Plating);
     std::shared_ptr<KitchenMap> map = KitchenMap::Create(
         kWidth, kHeight, std::move(tiles), {{{3, 2}, {10, 2}}});
-    if (!map) return;
+    if (const char* level = std::getenv("KITCHEN_REVIEW_LEVEL")) {
+      map = LoadReviewLevel(level);
+    }
+    if (!map) {
+      label->setString("Unknown or invalid review level");
+      scene->addChild(label, 10);
+      return;
+    }
     auto board = cocos2d::DrawNode::create();
     board->setPosition(0, 80);
     scene->addChild(board);
     for (int y = 0; y < map->Height(); ++y) {
       for (int x = 0; x < map->Width(); ++x) {
         if (map->Walkable({x, y})) continue;
+        for (const auto& placement : kPlacements) {
+          if (placement.id != map->StationAt({x, y})) continue;
+          auto* caption = cocos2d::Label::createWithSystemFont(placement.label,
+                                                               "Arial", 10);
+          if (caption) {
+            caption->setPosition((x + 0.5f) * kTileSize,
+                                 (y + 0.5f) * kTileSize);
+            board->addChild(caption);
+          }
+          break;
+        }
         const auto color = map->StationAt({x, y})
                                ? cocos2d::Color4F::BLUE
                                : cocos2d::Color4F(0.5f, 0.5f, 0.5f, 1);
@@ -87,14 +107,6 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion) {
                               static_cast<float>((y + 1) * kTileSize)},
                              color);
       }
-    }
-    for (const auto& placement : kPlacements) {
-      auto* caption =
-          cocos2d::Label::createWithSystemFont(placement.label, "Arial", 10);
-      if (!caption) continue;
-      caption->setPosition((placement.cell.x + 0.5f) * kTileSize,
-                           (placement.cell.y + 0.5f) * kTileSize);
-      board->addChild(caption);
     }
     std::array<cocos2d::Label*, 2> markers{};
     for (unsigned i = 0; i < markers.size(); ++i) {
