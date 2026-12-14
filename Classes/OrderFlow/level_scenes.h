@@ -10,7 +10,8 @@
 namespace kitchen {
 
 cocos2d::Scene* CreateLevelMenu();
-cocos2d::Scene* CreateKitchenScene(const ReviewLevel& level);
+cocos2d::Scene* CreateKitchenScene(const ReviewLevel& level, bool trial = false);
+cocos2d::Scene* CreateLevelEditor(const ReviewLevel& level);
 
 namespace screen {
 extern const cocos2d::Color3B kInk;

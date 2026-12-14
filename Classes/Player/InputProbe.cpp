@@ -46,7 +46,7 @@ std::string DeliveryFeedback(const DeliveryResult& result) {
 }  // namespace
 
 void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
-                      const ReviewLevel* level) {
+                      const ReviewLevel* level, bool trial) {
   using Key = cocos2d::EventKeyboard::KeyCode;
   struct Probe {
     DualInput input;
@@ -134,7 +134,9 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     screen::Text(scene, "烤肉  加热     /     烤番茄  先切再加热     /     沙拉  番茄和生菜分别切好后装入同一盘",
                  16, 480, 570, screen::kMint);
     auto* stove_status = screen::Text(scene, " ", 16, 48, 100, screen::kGold, 0);
-    screen::Text(scene, "P  暂停或继续       R  重开       Esc  返回选关", 15, 912, 100, screen::kMint, 1);
+    screen::Text(scene, trial ? "P  暂停或继续       R  重开       Esc  返回编辑"
+                              : "P  暂停或继续       R  重开       Esc  返回选关",
+                 15, 912, 100, screen::kMint, 1);
     label->setPosition(480, 46);
     refresh_round = [probe, header, left_orders, right_orders, stove_status]() {
       const auto hud = probe->round.GetHud();
@@ -287,9 +289,11 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     }
   };
   auto set = [probe, display, interact, show_motion, refresh_round,
-              restart_round](Key key, bool down) {
+              restart_round, trial](Key key, bool down) {
     if (show_motion && !down && key == Key::KEY_ESCAPE) {
-      cocos2d::Director::getInstance()->replaceScene(CreateLevelMenu());
+      auto* director = cocos2d::Director::getInstance();
+      if (trial) director->popScene();
+      else director->replaceScene(CreateLevelMenu());
       return;
     }
     if (show_motion && !down && (key == Key::KEY_P || key == Key::KEY_R)) {

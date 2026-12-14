@@ -16,3 +16,9 @@ clang++ -std=c++11 -Wall -Wextra -Werror -IClasses tests/review_levels_test.cpp 
 直接启动进入选关页。点击开始游戏或按 1、2 进入对应厨房。Esc 返回选关，P 暂停或继续，R 在当前地图重开。指定 KITCHEN_REVIEW_LEVEL 仍可直达 island 或 corridors。
 
 两图共用出餐点 10。把熟肉、先切再加热的番茄，或切好的番茄和生菜放到装盘台，空手取盘后到出餐点交付。两人都能完成同一份菜的不同步骤。失败时保留餐盘，成功只结算一单。用 CMake 选项 TIMED_RESTAURANT_BUILD_FOOD_TESTS=ON 启用工位和订单测试，order_flow_contract 会在目录里的每张图分别运行三道菜的测试。
+
+## 编辑和试玩
+
+从关卡卡片进入“编辑地图”。选择“移动”后点一个工位或出生点，再点空地。选择“放墙”或“擦墙”后点击对应格子。编辑期间允许暂时堵住通道，保存和试玩时会检查两个出生点是否都能到达每个工位。
+
+每张原图各有一个本机存档，放在 Cocos 可写目录下的 kitchen-island.layout 和 kitchen-corridors.layout。重新启动后从对应的编辑页点击“读取存档”，再点“试玩这张图”。试玩时按 Esc 返回草稿。“恢复初始”会调回原图，只有点“保存地图”才会更新存档。

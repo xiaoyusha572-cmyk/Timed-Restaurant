@@ -1,0 +1,235 @@
+#include "OrderFlow/level_scenes.h"
+
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+
+#include "Map/review_level_editor.h"
+#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32
+#include "platform/win32/CCUtils-win32.h"
+#endif
+
+namespace kitchen {
+namespace {
+using namespace cocos2d;
+using namespace screen;
+
+constexpr float kCellSize = 72.0f;
+
+#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32
+std::wstring FileName(const std::string& path) {
+  return StringUtf8ToWideChar(path);
+}
+#else
+const std::string& FileName(const std::string& path) { return path; }
+#endif
+
+// 先把整张图写入临时文件。校验或写入失败时，上次的存档还能继续用。
+bool WriteLayout(const ReviewLevelEditor& editor, const std::string& path) {
+  const auto temp = FileName(path + ".tmp");
+  std::ofstream output(temp.c_str(), std::ios::binary | std::ios::trunc);
+  if (!output) return false;
+  const bool written = editor.Save(output);
+  output.close();
+  if (!written || !output) return false;
+#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32
+  return MoveFileExW(temp.c_str(), FileName(path).c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+  return std::rename(temp.c_str(), path.c_str()) == 0;
+#endif
+}
+
+enum class Tool { Move, Wall, Erase };
+enum class Pending { None, Back, Load, Reset };
+
+class EditorUI {
+ public:
+  EditorUI(Scene* scene, const ReviewLevel& level)
+      : base_(level), editor_(level),
+        path_(FileUtils::getInstance()->getWritablePath() + "kitchen-" +
+              level.id + ".layout") {
+    board_ = Node::create();
+    board_->setPosition(48, 138);
+    scene->addChild(board_);
+    Text(scene, std::string("编辑厨房  /  ") + LevelTitle(level), 26, 48, 668,
+         kPaper, 0);
+    status_ = Text(scene, " ", 17, 480, 104, kPaper);
+    validation_ = Text(scene, " ", 16, 912, 603, kMint, 1);
+    tool_line_ = DrawNode::create();
+    scene->addChild(tool_line_);
+    Select(Tool::Move);
+  }
+
+  void Select(Tool tool) {
+    tool_ = tool;
+    source_ = {-1, -1};
+    pending_ = Pending::None;
+    const float x = 48 + 136 * static_cast<int>(tool);
+    tool_line_->clear();
+    tool_line_->drawSolidRect({x, 579}, {x + 124, 583}, Color4F(kGold));
+    Redraw();
+    if (tool == Tool::Move) Hint("点选工位或出生点，再点一个空格放下");
+    if (tool == Tool::Wall) Hint("点击空地放置墙体");
+    if (tool == Tool::Erase) Hint("点击墙体恢复为空地");
+  }
+
+  bool Click(const Vec2& world) {
+    const auto point = board_->convertToNodeSpace(world);
+    if (point.x < 0 || point.y < 0 || point.x >= kCellSize * kReviewWidth ||
+        point.y >= kCellSize * kReviewHeight) return false;
+    const Cell cell{static_cast<int>(point.x / kCellSize),
+                    static_cast<int>(point.y / kCellSize)};
+    pending_ = Pending::None;
+    if (tool_ == Tool::Move) {
+      const char tile = editor_.Layout()[kReviewHeight - 1 - cell.y][cell.x];
+      if (tile != '.' && tile != '#') {
+        source_ = cell;
+        Hint("已选中，点击空地移动，也可以点选其他工位");
+      } else if (source_.x < 0) {
+        Hint("请先选中工位或出生点");
+      } else if (editor_.MoveMarker(source_, cell)) {
+        source_ = {-1, -1};
+        Hint("已移动。可继续选择工位或出生点");
+      } else {
+        Hint("目标格需要是空地");
+      }
+    } else if (!editor_.SetWall(cell, tool_ == Tool::Wall)) {
+      Hint("工位和出生点需要用移动工具调整");
+    } else {
+      Hint(tool_ == Tool::Wall ? "已放置墙体" : "已恢复空地");
+    }
+    Redraw();
+    return true;
+  }
+
+  void Save() {
+    pending_ = Pending::None;
+    if (!editor_.Build()) {
+      Hint("无法保存，请给两名玩家留出通往所有工位的路线");
+      return;
+    }
+    if (!WriteLayout(editor_, path_)) {
+      Hint("保存失败，请检查存档目录的写入权限");
+      return;
+    }
+    saved_ = editor_.Layout();
+    Redraw();
+    Hint("已保存到本机关卡存档");
+  }
+
+  void Load() {
+    if (!Confirm(Pending::Load)) return;
+    std::ifstream input(FileName(path_).c_str(), std::ios::binary);
+    if (!input) {
+      Hint("找不到本关存档，请先保存");
+      return;
+    }
+    if (!editor_.Load(input)) {
+      Hint("存档格式或布局有误，已保留当前地图");
+      return;
+    }
+    saved_ = editor_.Layout();
+    Select(tool_);
+    Hint("已读入本关存档");
+  }
+
+  void Reset() {
+    if (!Confirm(Pending::Reset)) return;
+    editor_ = ReviewLevelEditor(base_);
+    Select(tool_);
+    Hint("已恢复初始布局");
+  }
+
+  void Back() {
+    if (Confirm(Pending::Back)) {
+      Director::getInstance()->replaceScene(CreateLevelMenu());
+    }
+  }
+
+  void Play() {
+    pending_ = Pending::None;
+    if (!editor_.Build()) {
+      Hint("无法试玩，请先连通所有工位");
+      return;
+    }
+    ReviewLevel trial{base_.id, base_.name, editor_.Layout()};
+    // 试玩时保留编辑页，返回后还能接着改这张图。
+    Director::getInstance()->pushScene(CreateKitchenScene(trial, true));
+  }
+
+ private:
+  void Hint(const std::string& text) { status_->setString(text); }
+
+  bool Confirm(Pending action) {
+    if (saved_ != editor_.Layout() && pending_ != action) {
+      pending_ = action;
+      Hint("还有未保存的改动，再按一次确认放弃改动");
+      return false;
+    }
+    pending_ = Pending::None;
+    return true;
+  }
+
+  void Redraw() {
+    board_->removeAllChildren();
+    DrawLayout(board_, editor_.Layout(), kCellSize, true);
+    if (source_.x >= 0) {
+      auto* outline = DrawNode::create();
+      const Vec2 origin(source_.x * kCellSize, source_.y * kCellSize);
+      for (int inset = 1; inset <= 3; ++inset) {
+        outline->drawRect(origin + Vec2(inset, inset),
+                          origin + Vec2(kCellSize - inset, kCellSize - inset),
+                          Color4F(0.83f, 0.23f, 0.1f, 1));
+      }
+      board_->addChild(outline, 2);
+    }
+    const bool valid = static_cast<bool>(editor_.Build());
+    validation_->setColor(valid ? kMint : kGold);
+    if (!valid) validation_->setString("有工位无法到达");
+    else if (saved_ != editor_.Layout()) validation_->setString("可通行  ·  尚未保存");
+    else validation_->setString("所有工位均可到达");
+  }
+
+  ReviewLevel base_;
+  ReviewLevelEditor editor_;
+  ReviewLayout saved_ = base_.layout;
+  std::string path_;
+  Tool tool_ = Tool::Move;
+  Pending pending_ = Pending::None;
+  Cell source_{-1, -1};
+  Node* board_;
+  Label* status_;
+  Label* validation_;
+  DrawNode* tool_line_;
+};
+}  // namespace
+
+cocos2d::Scene* CreateLevelEditor(const ReviewLevel& level) {
+  using namespace cocos2d;
+  using namespace screen;
+  auto* scene = Background();
+  auto editor = std::make_shared<EditorUI>(scene, level);
+  Button(scene, "返回选关", 842, 668, 140, kPaper, [editor]() { editor->Back(); });
+  Button(scene, "移动", 110, 609, 124, kPaper, [editor]() { editor->Select(Tool::Move); });
+  Button(scene, "放墙", 246, 609, 124, kPaper, [editor]() { editor->Select(Tool::Wall); });
+  Button(scene, "擦墙", 382, 609, 124, kPaper, [editor]() { editor->Select(Tool::Erase); });
+  Button(scene, "恢复初始", 125, 49, 154, kPaper, [editor]() { editor->Reset(); });
+  Button(scene, "读取存档", 459, 49, 142, kPaper, [editor]() { editor->Load(); });
+  Button(scene, "保存地图", 615, 49, 142, kMint, [editor]() { editor->Save(); });
+  Button(scene, "试玩这张图", 808, 49, 208, kGold, [editor]() { editor->Play(); });
+  auto* touch = EventListenerTouchOneByOne::create();
+  touch->onTouchBegan = [editor](Touch* point, Event*) {
+    return editor->Click(point->getLocation());
+  };
+  auto* keys = EventListenerKeyboard::create();
+  keys->onKeyReleased = [editor](EventKeyboard::KeyCode key, Event*) {
+    if (key == EventKeyboard::KeyCode::KEY_ESCAPE) editor->Back();
+  };
+  auto* events = scene->getEventDispatcher();
+  events->addEventListenerWithSceneGraphPriority(touch, scene);
+  events->addEventListenerWithSceneGraphPriority(keys, scene);
+  return scene;
+}
+
+}  // namespace kitchen

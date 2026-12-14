@@ -59,6 +59,7 @@ list(APPEND GAME_SOURCE
      Classes/AppDelegate.cpp
      Classes/Player/InputProbe.cpp
      Classes/OrderFlow/level_scenes.cpp
+     Classes/OrderFlow/level_editor_scene.cpp
      Classes/HelloWorldScene.cpp
      Classes/OrderFlow/order_flow.cpp
      )

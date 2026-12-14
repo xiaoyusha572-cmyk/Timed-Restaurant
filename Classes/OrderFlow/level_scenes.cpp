@@ -129,9 +129,9 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
 
 }  // namespace screen
 
-cocos2d::Scene* CreateKitchenScene(const ReviewLevel& level) {
+cocos2d::Scene* CreateKitchenScene(const ReviewLevel& level, bool trial) {
   auto* scene = screen::Background();
-  AttachInputProbe(scene, true, &level);
+  AttachInputProbe(scene, true, &level, trial);
   return scene;
 }
 
@@ -153,8 +153,11 @@ cocos2d::Scene* CreateLevelMenu() {
     preview->setPosition(x + 24, 270);
     scene->addChild(preview, 1);
     DrawLayout(preview, levels[i].layout, 32, true);
-    Button(scene, "开始游戏  " + std::to_string(i + 1), x + 216, 211, 384,
+    Button(scene, "开始游戏  " + std::to_string(i + 1), x + 137, 211, 226,
            kGold, [i, start]() { start(i); });
+    Button(scene, "编辑地图", x + 336, 211, 144, kMint, [i]() {
+      Director::getInstance()->replaceScene(CreateLevelEditor(ReviewLevels()[i]));
+    });
   }
   Text(scene, "P1   WASD 移动 · E 交互          P2   方向键移动 · 右 Shift 交互",
        18, 480, 96, kPaper);
