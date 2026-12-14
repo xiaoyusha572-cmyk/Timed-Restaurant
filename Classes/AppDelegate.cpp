@@ -25,6 +25,7 @@
 #include "AppDelegate.h"
 #include "HelloWorldScene.h"
 #include "Player/InputProbe.h"
+#include "OrderFlow/level_scenes.h"
 #include <cstdlib>
 
 // #define USE_AUDIO_ENGINE 1
@@ -73,7 +74,7 @@ bool AppDelegate::applicationDidFinishLaunching() {
     const bool review_motion = std::getenv("KITCHEN_MOTION_REVIEW") != nullptr;
     const bool review_input = std::getenv("KITCHEN_INPUT_PROBE") != nullptr;
     const bool show_kitchen = review_motion || !review_input;
-    const Size resolution = show_kitchen ? Size(480, 440) : designResolutionSize;
+    const Size resolution = show_kitchen ? Size(960, 720) : designResolutionSize;
 
     // initialize director
     auto director = Director::getInstance();
@@ -97,7 +98,7 @@ bool AppDelegate::applicationDidFinishLaunching() {
 
     // Set the design resolution
     glview->setDesignResolutionSize(resolution.width, resolution.height,
-                                    ResolutionPolicy::NO_BORDER);
+                                    ResolutionPolicy::SHOW_ALL);
     auto frameSize = glview->getFrameSize();
     // if the frame's height is larger than the height of medium size.
     if (frameSize.height > mediumResolutionSize.height)
@@ -117,11 +118,25 @@ bool AppDelegate::applicationDidFinishLaunching() {
 
     register_all_packages();
 
-    // create a scene. it's an autorelease object
-    auto scene = show_kitchen ? cocos2d::Scene::create() : HelloWorld::createScene();
-
-    // run
-    kitchen::AttachInputProbe(scene, show_kitchen);
+    Scene* scene = nullptr;
+    if (!show_kitchen) {
+        scene = HelloWorld::createScene();
+        kitchen::AttachInputProbe(scene);
+    } else {
+        // 保留 A 的指定关卡入口，日常启动从关卡目录选择。
+        const char* requested = std::getenv("KITCHEN_REVIEW_LEVEL");
+        if (requested) {
+            for (const auto& level : kitchen::ReviewLevels()) {
+                if (std::string(requested) == level.id) {
+                    scene = kitchen::CreateKitchenScene(level);
+                    break;
+                }
+            }
+        } else if (review_motion) {
+            scene = kitchen::CreateKitchenScene(kitchen::ReviewLevels().front());
+        }
+        if (!scene) scene = kitchen::CreateLevelMenu();
+    }
     director->runWithScene(scene);
 
     return true;

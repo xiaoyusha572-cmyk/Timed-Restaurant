@@ -9,12 +9,12 @@ namespace kitchen {
 // 这里列出三道菜的食材、加工步骤和出餐分数。
 const std::vector<Recipe>& Recipes() {
     static const std::vector<Recipe> recipes = {
-        {"grilled-meat", "Grilled meat", {{Ingredient::Meat, {Step::Heat}}}, 20},
-        {"garden-salad", "Garden salad", {
+        {"grilled-meat", "烤肉", {{Ingredient::Meat, {Step::Heat}}}, 20},
+        {"garden-salad", "蔬菜沙拉", {
             {Ingredient::Tomato, {Step::Chop}},
             {Ingredient::Lettuce, {Step::Chop}}
         }, 30},
-        {"roasted-tomato", "Roasted tomato", {
+        {"roasted-tomato", "烤番茄", {
             {Ingredient::Tomato, {Step::Chop, Step::Heat}}
         }, 25}
     };
