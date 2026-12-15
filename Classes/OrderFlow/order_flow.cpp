@@ -47,6 +47,8 @@ const Recipe* FindRecipe(const std::string& id) {
 
 namespace {
 
+constexpr double kStreakWindowSeconds = 20.0;
+
 bool IsPositiveDuration(double seconds) {
     return std::isfinite(seconds) && seconds > 0.0;
 }
@@ -91,7 +93,7 @@ const Recipe* RecognizeRecipe(const Plate& plate) {
 }
 
 // 开局前检查设置和整局的订单，全部有效才开始新的一局。
-bool OrderFlow::Start(const RoundConfig& config) {
+bool OrderFlow::Start(const RoundConfig& config, ScoringMode mode) {
     if (!IsPositiveDuration(config.timeLimit) || config.targetScore < 0) {
         return false;
     }
@@ -126,7 +128,11 @@ bool OrderFlow::Start(const RoundConfig& config) {
     elapsedSeconds_ = 0.0;
     nextScheduledOrder_ = 0;
     score_ = 0;
-    lastDelivery_ = {DeliveryStatus::None, 0, 0};
+    lastDelivery_ = {DeliveryStatus::None, 0, 0, 0};
+    scoringMode_ = mode;
+    ClearStreak();
+    bestStreak_ = 0;
+    bonusTotal_ = 0;
     return true;
 }
 
@@ -148,7 +154,12 @@ bool OrderFlow::Resume() {
 
 // 用最初的设置重开，计时、分数和订单一起重置。
 bool OrderFlow::Restart() {
-    return status_ != RoundStatus::Ready && Start(config_);
+    return status_ != RoundStatus::Ready && Start(config_, scoringMode_);
+}
+
+void OrderFlow::ClearStreak() {
+    streak_ = 0;
+    streakSeconds_ = 0;
 }
 
 // 每帧推进关卡时间和各张订单的时间，暂停时返回 0 秒。
@@ -162,6 +173,11 @@ double OrderFlow::Advance(double elapsedSeconds) {
         std::min(elapsedSeconds, config_.timeLimit - elapsedSeconds_);
     elapsedSeconds_ = std::min(config_.timeLimit, elapsedSeconds_ + appliedSeconds);
     const bool roundFinished = elapsedSeconds_ == config_.timeLimit;
+    // 连单也只看游戏实际走过的时间。暂停多久都不会扣掉奖励时间。
+    if (streak_ > 0) {
+        streakSeconds_ -= appliedSeconds;
+        if (streakSeconds_ <= 0 || roundFinished) ClearStreak();
+    }
     for (auto& order : orders_) {
         if (order.status == OrderStatus::Active) {
             AgeOrder(order, appliedSeconds, roundFinished);
@@ -192,6 +208,7 @@ void OrderFlow::AgeOrder(Order& order, double seconds, bool roundFinished) {
     // 订单时间先用完算超时，关卡先结束就关闭订单。
     if (order.remainingSeconds == 0.0) {
         order.status = OrderStatus::Expired;
+        ClearStreak();
     } else if (roundFinished) {
         order.status = OrderStatus::Closed;
     }
@@ -254,15 +271,26 @@ DeliveryResult OrderFlow::SubmitPlate(const Plate& plate, const std::function<bo
         return RecordDelivery(DeliveryStatus::PlateUnavailable);
     }
     matchingOrder->status = OrderStatus::Served;
-    score_ += recipe->points;
-    return RecordDelivery(DeliveryStatus::Served, matchingOrder->id, recipe->points);
+    int bonus = 0;
+    if (scoringMode_ == ScoringMode::Streak) {
+        // 两名玩家共用一次连单。第二份多 5 分，第三份起每份多 10 分。
+        ++streak_;
+        bestStreak_ = std::max(bestStreak_, streak_);
+        streakSeconds_ = kStreakWindowSeconds;
+        if (streak_ == 2) bonus = 5;
+        if (streak_ >= 3) bonus = 10;
+        bonusTotal_ += bonus;
+    }
+    score_ += recipe->points + bonus;
+    return RecordDelivery(DeliveryStatus::Served, matchingOrder->id, recipe->points, bonus);
 }
 
 // 把界面要显示的时间、分数、订单和出餐提示放在一起。
 HudSnapshot OrderFlow::GetHud() const {
     const bool targetReached = status_ != RoundStatus::Ready && score_ >= config_.targetScore;
     HudSnapshot snapshot{status_, config_.timeLimit - elapsedSeconds_, score_, config_.targetScore,
-                         targetReached, {}, lastDelivery_};
+                         targetReached, {}, lastDelivery_, streak_, bestStreak_,
+                         streakSeconds_, bonusTotal_};
     snapshot.orders.reserve(orders_.size());
     for (const auto& order : orders_) {
         snapshot.orders.push_back({order.id, *order.recipe, order.remainingSeconds, order.status});
@@ -270,8 +298,12 @@ HudSnapshot OrderFlow::GetHud() const {
     return snapshot;
 }
 
-DeliveryResult OrderFlow::RecordDelivery(DeliveryStatus status, OrderId id, int points) {
-    lastDelivery_ = {status, id, points};
+DeliveryResult OrderFlow::RecordDelivery(DeliveryStatus status, OrderId id, int points, int bonus) {
+    if (status == DeliveryStatus::InvalidRecipe || status == DeliveryStatus::Burned ||
+        status == DeliveryStatus::OrderExpired || status == DeliveryStatus::NoActiveOrder) {
+        ClearStreak();
+    }
+    lastDelivery_ = {status, id, points, bonus};
     return lastDelivery_;
 }
 

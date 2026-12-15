@@ -33,6 +33,41 @@ void CheckScheduledOrders() {
         "Restart replays the schedule");
 }
 
+void CheckStreaks() {
+  OrderFlow flow;
+  const Plate meat{{Ingredient::Meat, IngredientState::Prepared, {Step::Heat}}};
+  const RoundConfig config{90, 75, std::vector<OrderSeed>(6, {"grilled-meat", 85}), {}};
+  Check(flow.Start(config, ScoringMode::Streak), "Start a shared streak round");
+  Check(flow.SubmitPlate(meat).bonus == 0, "First plate earns base points");
+  flow.Advance(19);
+  flow.Pause();
+  Check(flow.Advance(40) == 0 && flow.GetHud().streakSeconds == 1,
+        "Pause freezes the streak window");
+  flow.Resume();
+  Check(flow.SubmitPlate(meat, [] { return false; }).bonus == 0 &&
+            flow.GetHud().streak == 1 && flow.GetHud().score == 20,
+        "Failure to consume a plate never awards a bonus");
+  Check(flow.SubmitPlate(meat).bonus == 5 && flow.SubmitPlate(meat).bonus == 10 &&
+            flow.GetHud().score == 75 && flow.GetHud().targetReached,
+        "Three orders reach the target including the streak bonus");
+  Check(flow.SubmitPlate(meat).bonus == 10, "Streak bonus caps at ten");
+  flow.Advance(20);
+  Check(flow.SubmitPlate(meat).bonus == 0, "Exactly twenty seconds ends a streak");
+  flow.SubmitPlate({});
+  Check(flow.GetHud().streak == 0 && flow.GetHud().bestStreak == 4,
+        "Wrong dish clears current streak and preserves the record");
+  Check(flow.Restart() && flow.GetHud().bonusTotal == 0 && flow.GetHud().bestStreak == 0,
+        "Restart clears all bonuses");
+  flow.SubmitPlate(meat);
+  flow.AddOrder({"garden-salad", 1});
+  flow.Advance(1);
+  Check(flow.GetHud().streak == 0 && flow.SubmitPlate(meat).bonus == 0 &&
+            flow.SubmitPlate(meat).bonus == 5, "Expiry breaks streak after restart");
+  Check(flow.Advance(150) == 89 && flow.Status() == RoundStatus::Finished &&
+            flow.GetHud().score == 65 && flow.GetHud().streak == 0,
+        "Round end stops time and retains the final score");
+}
+
 struct KitchenTest {
   KitchenRound round;
   PlayerHands hands;
@@ -78,7 +113,7 @@ struct KitchenTest {
   }
 
   DeliveryResult Serve(Player player) {
-    DeliveryResult result{DeliveryStatus::None, 0, 0};
+    DeliveryResult result{DeliveryStatus::None, 0, 0, 0};
     Interact(player, 10, [&](const StationRequest& request) {
       result = round.SubmitHeldPlate(static_cast<unsigned>(request.player), request.held_item_id);
       const bool served = result.status == DeliveryStatus::Served;
@@ -88,7 +123,7 @@ struct KitchenTest {
   }
 };
 
-void CheckKitchenRound(const ReviewLevel& level) {
+void CheckKitchenRound(const ReviewLevel& level, ScoringMode mode) {
   KitchenTest test;
   test.map = LoadReviewLevel(level.id);
   auto& round = test.round;
@@ -100,7 +135,7 @@ void CheckKitchenRound(const ReviewLevel& level) {
             stations.AddStation(7, StationKind::Stove) && stations.AddStation(9, StationKind::Plating),
         "Create map and food stations");
   Check(round.Start({20, 75, {{"grilled-meat", 8}, {"grilled-meat", 7}},
-                     {{2, {"garden-salad", 9}}, {4, {"roasted-tomato", 9}}}}),
+                     {{2, {"garden-salad", 9}}, {4, {"roasted-tomato", 9}}}}, mode),
         "Start kitchen round");
   const auto p1 = Player::One;
   const auto p2 = Player::Two;
@@ -128,18 +163,27 @@ void CheckKitchenRound(const ReviewLevel& level) {
   test.Use(p1, 9, InteractionStatus::Plated);
   test.Chop(p2, 2);
   test.PlateAndTake(p2);
-  Check(test.Serve(p2).points == 30, "Serve two-ingredient salad assembled by both players");
+  // P1 交烤肉，P2 接着交沙拉，两个人的连单要算在一起。
+  const bool streak = mode == ScoringMode::Streak;
+  const auto salad = test.Serve(p2);
+  Check(salad.points == 30 && salad.bonus == (streak ? 5 : 0),
+        "Serve two-ingredient salad assembled by both players");
   test.Chop(p1, 2);
   test.Use(p1, 7, InteractionStatus::StartedHeating);
   round.Advance(3);
   test.Use(p1, 7, InteractionStatus::Taken);
   test.PlateAndTake(p1);
-  Check(test.Serve(p1).points == 25 && round.GetHud().score == 75, "Serve chopped and roasted tomato");
+  const auto tomato = test.Serve(p1);
+  const int total = streak ? 90 : 75;
+  Check(tomato.points == 25 && tomato.bonus == (streak ? 10 : 0) &&
+            round.GetHud().score == total && round.GetHud().bonusTotal == total - 75,
+        "Serve chopped and roasted tomato and check shared score");
 
   test.Chop(p2, 1);
   test.PlateAndTake(p2);
   const auto rejected = test.hands.HeldItem(p2);
-  Check(test.Serve(p2).status == DeliveryStatus::InvalidRecipe && round.GetHud().score == 75 &&
+  Check(test.Serve(p2).status == DeliveryStatus::InvalidRecipe && round.GetHud().score == total &&
+            round.GetHud().streak == 0 &&
             test.hands.HeldItem(p2) == rejected && stations.GetPlate(rejected),
         "Rejected delivery keeps the dish and hand without scoring");
   test.Use(p1, 1, InteractionStatus::Supplied);
@@ -152,8 +196,10 @@ void CheckKitchenRound(const ReviewLevel& level) {
 
 int main() {
   CheckScheduledOrders();
+  CheckStreaks();
   for (const auto& level : ReviewLevels()) {
-    CheckKitchenRound(level);
-    std::cout << level.name << ": three dishes passed\n";
+    CheckKitchenRound(level, ScoringMode::Standard);
+    CheckKitchenRound(level, ScoringMode::Streak);
+    std::cout << level.name << ": three dishes passed (75 standard, 90 with streak)\n";
   }
 }

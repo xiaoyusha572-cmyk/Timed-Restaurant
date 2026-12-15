@@ -32,7 +32,8 @@ std::string DeliveryFeedback(const DeliveryResult& result) {
   switch (result.status) {
     case DeliveryStatus::Served:
       return "已交付 #" + std::to_string(result.orderId) + " +" +
-             std::to_string(result.points);
+             std::to_string(result.points) +
+             (result.bonus ? "  连单 +" + std::to_string(result.bonus) : "");
     case DeliveryStatus::RoundInactive: return "本局已暂停或结束";
     case DeliveryStatus::Burned: return "食物已烧焦";
     case DeliveryStatus::InvalidRecipe: return "做法不符，餐盘已保留";
@@ -43,6 +44,24 @@ std::string DeliveryFeedback(const DeliveryResult& result) {
   }
   return "";
 }
+
+// 同一份食材换人接手时，手里的编号和加工状态都能看见。
+std::string HeldName(const FoodStations& stations, int id) {
+  if (id == kEmptyHand) return "空";
+  const auto tag = " #" + std::to_string(id);
+  if (const auto* plate = stations.GetPlate(id)) {
+    const auto* recipe = RecognizeRecipe(*plate);
+    return (recipe ? recipe->name : "待组合餐盘") + tag;
+  }
+  const auto* food = stations.GetIngredient(id);
+  if (!food) return "空";
+  std::string name = "肉";
+  if (food->ingredient == Ingredient::Tomato) name = "番茄";
+  if (food->ingredient == Ingredient::Lettuce) name = "生菜";
+  if (!food->steps.empty()) name += food->steps.back() == Step::Chop ? "（已切）" : "（已熟）";
+  return name + tag;
+}
+
 }  // namespace
 
 void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
@@ -61,7 +80,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
   };
   auto probe = std::make_shared<Probe>();
   auto label = show_motion
-      ? screen::Text(scene, "P1 / P2", 16, 480, 79, screen::kPaper)
+      ? screen::Text(scene, "P1 / P2", 16, 480, 46, screen::kPaper)
       : cocos2d::Label::createWithTTF("P1 / P2", "fonts/Marker Felt.ttf", 15);
   if (!label) {
     cocos2d::log("Input probe font unavailable");
@@ -71,9 +90,39 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     label->setPosition(240, 105);
     scene->addChild(label, 10);
   }
+  auto display = [probe, label, show_motion]() {
+    std::string text;
+    for (Player p : {Player::One, Player::Two}) {
+      auto i = static_cast<unsigned>(p);
+      auto d = probe->input.Movement(p);
+      if (show_motion) {
+        const int item = probe->hands.HeldItem(p);
+        text += "P" + std::to_string(i + 1) + " 手持 " +
+                HeldName(probe->round.Stations(), item) + "  " +
+                probe->feedback[i] + "\n";
+        continue;
+      }
+      text += "P" + std::to_string(i + 1) + " (" + std::to_string(d.x) + "," +
+              std::to_string(d.y) + ") actions " +
+              std::to_string(probe->presses[i]) + " last: " + probe->last[i] +
+              "\n";
+    }
+    text += probe->letters ? "P2: I J K L + U" : "P2: Arrows + Right Shift";
+    if (show_motion) {
+      label->setString(text + "  |  P1: WASD + E  |  Tab 切换 P2 键位");
+    } else {
+      label->setString(text + " | Tab: switch | key " +
+                       std::to_string(probe->last_key));
+    }
+  };
   std::function<void(Player)> interact;
   std::function<void()> refresh_round;
   std::function<void()> restart_round;
+  const auto leave_round = [trial]() {
+    auto* director = cocos2d::Director::getInstance();
+    if (trial) director->popScene();
+    else director->replaceScene(CreateLevelMenu());
+  };
   if (show_motion) {
     // 开局有三道菜，随后按局内时间加单。暂停时出单时间也停住。
     const RoundConfig config{
@@ -83,7 +132,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
         {{35.0, {"grilled-meat", 65.0}},
          {55.0, {"roasted-tomato", 75.0}},
          {75.0, {"garden-salad", 70.0}}}};
-    if (!probe->round.Start(config)) return;
+    if (!probe->round.Start(config, ScoringMode::Streak)) return;
 
     const ReviewLevel& selected = level ? *level : ReviewLevels().front();
     std::shared_ptr<KitchenMap> map = LoadReviewLayout(selected.layout);
@@ -129,29 +178,41 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
 
     screen::Text(scene, screen::LevelTitle(selected), 23, 48, 684, screen::kGold, 0);
     auto* header = screen::Text(scene, " ", 21, 898, 684, screen::kPaper, 1);
-    auto* left_orders = screen::Text(scene, " ", 17, 48, 625, screen::kPaper, 0);
-    auto* right_orders = screen::Text(scene, " ", 17, 490, 625, screen::kPaper, 0);
+    auto* left_orders = screen::Text(scene, " ", 17, 48, 659, screen::kPaper, 0);
+    auto* right_orders = screen::Text(scene, " ", 17, 340, 659, screen::kPaper, 0);
     screen::Text(scene, "烤肉  加热     /     烤番茄  先切再加热     /     沙拉  番茄和生菜分别切好后装入同一盘",
                  16, 480, 570, screen::kMint);
     auto* stove_status = screen::Text(scene, " ", 16, 48, 100, screen::kGold, 0);
     screen::Text(scene, trial ? "P  暂停或继续       R  重开       Esc  返回编辑"
                               : "P  暂停或继续       R  重开       Esc  返回选关",
                  15, 912, 100, screen::kMint, 1);
-    label->setPosition(480, 46);
-    refresh_round = [probe, header, left_orders, right_orders, stove_status]() {
+    auto* streak = screen::Text(scene, " ", 17, 450, 684, screen::kGold);
+    auto* served = screen::Text(scene, " ", 16, 900, 625, screen::kMint, 1);
+    left_orders->setAnchorPoint({0, 1});
+    right_orders->setAnchorPoint({0, 1});
+    auto* panel = cocos2d::LayerColor::create({9, 28, 27, 195});
+    scene->addChild(panel, 30);
+    screen::Panel(panel, 205, 210, 550, 300, screen::kPaper);
+    auto* title = screen::Text(panel, " ", 34, 480, 449, screen::kInk);
+    auto* points = screen::Text(panel, " ", 21, 480, 391, screen::kInk);
+    auto* details = screen::Text(panel, " ", 17, 480, 345, screen::kInk);
+    refresh_round = [probe, header, left_orders, right_orders, stove_status,
+                     streak, served, panel, title, points, details]() {
       const auto hud = probe->round.GetHud();
-      std::string heading = "剩余 " + SecondsText(hud.remainingSeconds) +
-                             "   得分 " + std::to_string(hud.score) + "/" +
-                            std::to_string(hud.targetScore);
-      if (hud.status == RoundStatus::Paused) heading += "   暂停中";
-      if (hud.status == RoundStatus::Finished) {
-        heading += hud.targetReached ? "   已达标" : "   本局结束";
-      }
-      SetText(header, heading);
+      SetText(header, "剩余 " + SecondsText(hud.remainingSeconds) +
+                      "   得分 " + std::to_string(hud.score) + "/" +
+                      std::to_string(hud.targetScore));
+      SetText(streak, hud.streak == 0 ? "20 秒内连续出餐可获奖励" :
+          "连单 × " + std::to_string(hud.streak) + "    还剩 " +
+          SecondsText(hud.streakSeconds));
 
       std::array<std::string, 2> columns;
       unsigned count = 0;
+      unsigned completed = 0;
+      unsigned expired = 0;
       for (const auto& order : hud.orders) {
+        if (order.status == OrderStatus::Served) ++completed;
+        if (order.status == OrderStatus::Expired) ++expired;
         if (order.status != OrderStatus::Active) continue;
         auto& column = columns[count++ % columns.size()];
         if (!column.empty()) column += '\n';
@@ -160,6 +221,20 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       }
       SetText(left_orders, count == 0 ? "暂无待交订单" : columns[0]);
       SetText(right_orders, columns[1]);
+      const std::string totals = "交付 " + std::to_string(completed) +
+                                 " 单   超时 " + std::to_string(expired) + " 单";
+      SetText(served, totals + "\n奖励 +" + std::to_string(hud.bonusTotal));
+
+      // 遮罩出现时，订单、玩家和炉子都停在同一帧。
+      panel->setVisible(hud.status != RoundStatus::Running);
+      if (panel->isVisible()) {
+        const bool paused = hud.status == RoundStatus::Paused;
+        SetText(title, paused ? "已暂停    P 继续" : (hud.targetReached ? "目标达成" : "本局未达标"));
+        SetText(points, "得分 " + std::to_string(hud.score) + " / " +
+                        std::to_string(hud.targetScore) + "    其中连单奖励 +" +
+                        std::to_string(hud.bonusTotal));
+        SetText(details, totals + "    最高连续 " + std::to_string(hud.bestStreak) + " 单");
+      }
 
       StationSnapshot stove{};
       if (!probe->round.Stations().ReadStation(kStoveStation, stove)) return;
@@ -182,6 +257,15 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       probe->feedback = {};
       place_players();
     };
+
+    screen::Button(panel, "重开  R", 360, 269, 206, screen::kGold,
+                   [restart_round, refresh_round, display]() {
+      restart_round();
+      refresh_round();
+      display();
+    });
+    screen::Button(panel, trial ? "返回编辑  Esc" : "返回选关  Esc",
+                   600, 269, 206, screen::kMint, leave_round);
 
     interact = [probe, markers, map](Player player) {
       const auto index = static_cast<unsigned>(player);
@@ -260,40 +344,13 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
           probe->input.SetPaused(probe->round.Status() != RoundStatus::Running);
           refresh_round();
         },
-        "stage_two_motion");
+        "kitchen_round");
     refresh_round();
   }
-  auto display = [probe, label, show_motion]() {
-    std::string text;
-    for (Player p : {Player::One, Player::Two}) {
-      auto i = static_cast<unsigned>(p);
-      auto d = probe->input.Movement(p);
-      if (show_motion) {
-        const int item = probe->hands.HeldItem(p);
-        text += "P" + std::to_string(i + 1) + " 手持 " +
-                (item == kEmptyHand ? "空" : std::to_string(item)) + "  " +
-                probe->feedback[i] + "\n";
-        continue;
-      }
-      text += "P" + std::to_string(i + 1) + " (" + std::to_string(d.x) + "," +
-              std::to_string(d.y) + ") actions " +
-              std::to_string(probe->presses[i]) + " last: " + probe->last[i] +
-              "\n";
-    }
-    text += probe->letters ? "P2: I J K L + U" : "P2: Arrows + Right Shift";
-    if (show_motion) {
-      label->setString(text + "  |  P1: WASD + E  |  Tab 切换 P2 键位");
-    } else {
-      label->setString(text + " | Tab: switch | key " +
-                       std::to_string(probe->last_key));
-    }
-  };
   auto set = [probe, display, interact, show_motion, refresh_round,
-              restart_round, trial](Key key, bool down) {
+              restart_round, leave_round](Key key, bool down) {
     if (show_motion && !down && key == Key::KEY_ESCAPE) {
-      auto* director = cocos2d::Director::getInstance();
-      if (trial) director->popScene();
-      else director->replaceScene(CreateLevelMenu());
+      leave_round();
       return;
     }
     if (show_motion && !down && (key == Key::KEY_P || key == Key::KEY_R)) {

@@ -57,6 +57,7 @@ struct RoundConfig {
 
 enum class OrderStatus { Active, Served, Expired, Closed };
 enum class RoundStatus { Ready, Running, Paused, Finished };
+enum class ScoringMode { Standard, Streak };
 enum class DeliveryStatus {
     None,
     Served,
@@ -71,7 +72,8 @@ enum class DeliveryStatus {
 struct DeliveryResult {
     DeliveryStatus status;
     OrderId orderId; // 交付失败时为 0。
-    int points;
+    int points; // 菜谱的基础分，连单奖励另外显示。
+    int bonus;
 };
 
 struct HudOrder {
@@ -89,13 +91,17 @@ struct HudSnapshot {
     bool targetReached;
     std::vector<HudOrder> orders;
     DeliveryResult lastDelivery;
+    unsigned streak;
+    unsigned bestStreak;
+    double streakSeconds;
+    int bonusTotal;
 };
 
 // 游戏场景在主线程使用它，一局共用一个 OrderFlow。
 class OrderFlow {
 public:
     // 开局设置有误时，保留当前这一局。
-    bool Start(const RoundConfig& config);
+    bool Start(const RoundConfig& config, ScoringMode mode = ScoringMode::Standard);
     bool Pause();
     bool Resume();
     bool Restart();
@@ -122,9 +128,10 @@ private:
         OrderStatus status;
     };
 
-    static void AgeOrder(Order& order, double seconds, bool roundFinished);
+    void AgeOrder(Order& order, double seconds, bool roundFinished);
+    void ClearStreak();
     DeliveryResult RecordDelivery(DeliveryStatus status, OrderId id = 0,
-                                  int points = 0);
+                                  int points = 0, int bonus = 0);
 
     RoundConfig config_{};
     RoundStatus status_ = RoundStatus::Ready;
@@ -132,7 +139,12 @@ private:
     std::size_t nextScheduledOrder_ = 0;
     long long score_ = 0;
     std::vector<Order> orders_;
-    DeliveryResult lastDelivery_{DeliveryStatus::None, 0, 0};
+    DeliveryResult lastDelivery_{DeliveryStatus::None, 0, 0, 0};
+    ScoringMode scoringMode_ = ScoringMode::Standard;
+    unsigned streak_ = 0;
+    unsigned bestStreak_ = 0;
+    double streakSeconds_ = 0;
+    int bonusTotal_ = 0;
 };
 
 } // namespace kitchen

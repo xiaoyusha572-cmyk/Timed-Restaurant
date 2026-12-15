@@ -47,3 +47,5 @@ Codex 辅助实现 player_interaction.h 的独立持物状态、面向工位查�
 2026-12-11：Codex 辅助实现 C 第二阶段的菜谱查询、局内定时出单、10 号出餐点、统一计时和重开复位。涉及 Classes/OrderFlow、双人联调场景及订单契约测试。对话由 C 保存。
 
 Codex 辅助实现原创联调地图、可达性校验、关卡目录与流式编辑器核心，并补充地图边界和编辑保存加载测试，见 REVIEW_LEVELS.md。
+
+2026-12-15：C 使用 Codex 辅助实现选关、编辑和试玩界面、连单奖励与结算，并补充两张图的出餐测试。涉及 Classes/OrderFlow、Classes/Player/InputProbe.cpp、游戏启动入口和测试。Windows 上使用 Cocos 模拟输入检查了界面流程，双人键盘操作待小组复测。
