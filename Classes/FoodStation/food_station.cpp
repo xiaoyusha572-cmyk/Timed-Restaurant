@@ -21,6 +21,9 @@ bool InteractionResult::Accepted() const noexcept {
     case InteractionStatus::Taken:
     case InteractionStatus::Plated:
     case InteractionStatus::Discarded:
+    case InteractionStatus::PlacedForChopping:
+    case InteractionStatus::Chopped:
+    case InteractionStatus::PlatePlaced:
         return true;
     default:
         return false;
@@ -68,8 +71,38 @@ InteractionResult FoodStations::TryInteract(const InteractionRequest& request) {
         return {UseStove(station, hand), hand};
     case StationKind::Plating:
         return {UsePlating(station, hand), hand};
+    case StationKind::CuttingBoard:
+        return {UseCuttingBoard(station, hand), hand};
     }
     return {InteractionStatus::InvalidItem, hand};
+}
+
+InteractionStatus FoodStations::UseCuttingBoard(Station& station, ItemId& hand) {
+    if (hand != kNoFoodItem) {
+        if (station.item != kNoFoodItem) {
+            return InteractionStatus::StationOccupied;
+        }
+        const auto* ingredient = GetIngredient(hand);
+        if (!ingredient || ingredient->state != IngredientState::Raw) {
+            return InteractionStatus::InvalidItem;
+        }
+        station.item = hand;
+        hand = kNoFoodItem;
+        return InteractionStatus::PlacedForChopping;
+    }
+    if (station.item == kNoFoodItem) {
+        return InteractionStatus::StationEmpty;
+    }
+    auto& ingredient = items_.at(station.item).contents.front();
+    if (ingredient.state == IngredientState::Raw) {
+        // 第二次操作完成切配，留在砧板上的成品可以由任一玩家取走。
+        ingredient.steps.push_back(Step::Chop);
+        ingredient.state = IngredientState::Prepared;
+        return InteractionStatus::Chopped;
+    }
+    hand = station.item;
+    station.item = kNoFoodItem;
+    return InteractionStatus::Taken;
 }
 
 InteractionStatus FoodStations::UseStove(Station& station, ItemId& hand) {
@@ -115,7 +148,15 @@ InteractionStatus FoodStations::UsePlating(Station& station, ItemId& hand) {
         return InteractionStatus::Taken;
     }
     const auto& item = items_.at(hand);
-    if (item.isPlate || item.contents.front().state != IngredientState::Prepared) {
+    if (item.isPlate) {
+        if (station.item != kNoFoodItem) {
+            return InteractionStatus::StationOccupied;
+        }
+        station.item = hand;
+        hand = kNoFoodItem;
+        return InteractionStatus::PlatePlaced;
+    }
+    if (item.contents.front().state != IngredientState::Prepared) {
         return InteractionStatus::InvalidItem;
     }
     if (station.item == kNoFoodItem) {
@@ -160,6 +201,42 @@ void FoodStations::Reset() {
         entry.second.elapsed = 0.0;
     }
     // 保留递增编号，避免重开后把旧物品编号认成新物品。
+}
+
+bool FoodStations::ReadStation(StationId id, StationSnapshot& snapshot) const {
+    const auto found = stations_.find(id);
+    if (found == stations_.end()) {
+        return false;
+    }
+    const auto& station = found->second;
+    snapshot = {station.kind, station.item, ProcessingStage::Idle, 0.0};
+    if (station.item == kNoFoodItem) {
+        return true;
+    }
+    if (station.kind == StationKind::CuttingBoard) {
+        const auto& ingredient = items_.at(station.item).contents.front();
+        const bool chopped = ingredient.state == IngredientState::Prepared;
+        snapshot.processing = chopped ? ProcessingStage::Ready : ProcessingStage::AwaitingChop;
+        snapshot.progress = chopped ? 1.0 : 0.0;
+    } else if (station.kind == StationKind::Stove) {
+        snapshot.progress = std::min(1.0, station.elapsed / kCookedAfterSeconds);
+        if (station.elapsed >= kBurnedAfterSeconds) {
+            snapshot.processing = ProcessingStage::Burned;
+        } else if (station.elapsed >= kCookedAfterSeconds) {
+            snapshot.processing = ProcessingStage::Ready;
+        } else {
+            snapshot.processing = ProcessingStage::Heating;
+        }
+    }
+    return true;
+}
+
+const PlateIngredient* FoodStations::GetIngredient(ItemId id) const {
+    const auto found = items_.find(id);
+    if (found == items_.end() || found->second.isPlate) {
+        return nullptr;
+    }
+    return &found->second.contents.front();
 }
 
 const Plate* FoodStations::GetPlate(ItemId id) const {

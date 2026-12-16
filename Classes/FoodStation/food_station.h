@@ -12,7 +12,7 @@ using ItemId = int;
 
 constexpr ItemId kNoFoodItem = 0;
 
-enum class StationKind { Supply, Stove, Plating };
+enum class StationKind { Supply, Stove, Plating, CuttingBoard };
 enum class InteractionStatus {
     Supplied,
     StartedHeating,
@@ -25,7 +25,19 @@ enum class InteractionStatus {
     StationEmpty,
     StationOccupied,
     StillHeating,
-    InvalidItem
+    InvalidItem,
+    PlacedForChopping,
+    Chopped,
+    PlatePlaced
+};
+
+enum class ProcessingStage { Idle, AwaitingChop, Heating, Ready, Burned };
+
+struct StationSnapshot {
+    StationKind kind;
+    ItemId item;
+    ProcessingStage processing;
+    double progress; // 当前加工进度，范围为 0 到 1。
 };
 
 struct InteractionRequest {
@@ -52,6 +64,11 @@ public:
     void Advance(double effectiveSeconds);
     void Reset();
 
+    // 查询交互和显示所需的状态。工位不存在时保留 snapshot 的原值。
+    bool ReadStation(StationId id, StationSnapshot& snapshot) const;
+    // 查询当前食材，物品被消耗或重置后返回的指针失效。
+    const PlateIngredient* GetIngredient(ItemId id) const;
+
     // 将餐盘交给 C 判定后，只有出餐成功才消耗该餐盘。
     const Plate* GetPlate(ItemId id) const;
     bool ConsumeServedPlate(unsigned playerIndex, ItemId id);
@@ -70,6 +87,7 @@ private:
     };
 
     ItemId CreateItem(bool isPlate, Plate contents);
+    InteractionStatus UseCuttingBoard(Station& station, ItemId& hand);
     InteractionStatus UseStove(Station& station, ItemId& hand);
     InteractionStatus UsePlating(Station& station, ItemId& hand);
 
