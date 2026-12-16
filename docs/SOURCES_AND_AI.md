@@ -49,3 +49,5 @@ Codex 辅助实现 player_interaction.h 的独立持物状态、面向工位查�
 Codex 辅助实现原创联调地图、可达性校验、关卡目录与流式编辑器核心，并补充地图边界和编辑保存加载测试，见 REVIEW_LEVELS.md。
 
 2026-12-15：C 使用 Codex 辅助实现选关、编辑和试玩界面、连单奖励与结算，并补充两张图的出餐测试。涉及 Classes/OrderFlow、Classes/Player/InputProbe.cpp、游戏启动入口和测试。Windows 上使用 Cocos 模拟输入检查了界面流程，双人键盘操作待小组复测。
+
+2026-12-16：C 使用 Codex 辅助对接 B 的蒸制接口，涉及 Classes/OrderFlow 的菜谱、订单和界面，Classes/Player/InputProbe.cpp 的工位提示，Classes/Map 的可选工位和 tests/order_flow_contract.cpp。用 Windows 自动测试和 Cocos 模拟输入检查蒸制与出餐。

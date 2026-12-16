@@ -17,6 +17,22 @@ class ReviewLevelEditor {
 
   const ReviewLayout& Layout() const { return layout_; }
 
+  // 每种新工位只放一个。点回原格可以撤掉，换位置用移动工具。
+  bool ToggleExtraStation(Cell cell, char station) {
+    if (!Contains(cell) || (station != '4' && station != '8')) return false;
+    char& tile = At(cell);
+    if (tile == station) {
+      tile = '.';
+      return true;
+    }
+    if (tile != '.') return false;
+    for (const auto& row : layout_) {
+      if (row.find(station) != std::string::npos) return false;
+    }
+    tile = station;
+    return true;
+  }
+
   bool SetWall(Cell cell, bool wall) {
     if (!Contains(cell)) return false;
     char& tile = At(cell);

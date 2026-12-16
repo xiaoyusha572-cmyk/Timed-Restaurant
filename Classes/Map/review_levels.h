@@ -17,7 +17,7 @@ using ReviewLayout = std::array<std::string, kReviewHeight>;
 
 // Rows are written top-down. A/B are spawn cells and S is station 10.
 inline std::unique_ptr<KitchenMap> LoadReviewLayout(const ReviewLayout& rows) {
-  const std::string stations = "123679S";
+  std::string stations = "123679S";
   std::array<Cell, 2> spawns{};
   std::array<bool, 2> spawned{};
   std::vector<int> tiles;
@@ -36,6 +36,8 @@ inline std::unique_ptr<KitchenMap> LoadReviewLayout(const ReviewLayout& rows) {
       } else if (symbol == '.' || symbol == '#') {
         tiles.push_back(symbol == '#' ? -1 : 0);
       } else {
+        // 老地图可以没有蒸锅和垃圾桶。放了就和其他工位一样检查能不能走到。
+        if (symbol == '4' || symbol == '8') stations += symbol;
         if (stations.find(symbol) == std::string::npos) return nullptr;
         tiles.push_back(symbol == 'S' ? 10 : symbol - '0');
       }

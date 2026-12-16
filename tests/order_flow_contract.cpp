@@ -1,7 +1,9 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <sstream>
 
+#include "Map/review_level_editor.h"
 #include "Map/review_levels.h"
 #include "OrderFlow/kitchen_round.h"
 #include "Player/player_interaction.h"
@@ -123,6 +125,93 @@ struct KitchenTest {
   }
 };
 
+void CheckSteamOrders() {
+  OrderFlow flow;
+  Check(flow.Start(KitchenOrders(false)), "Load original kitchen");
+  flow.Advance(120);
+  for (const auto& order : flow.GetHud().orders)
+    Check(order.recipe.id != "steamed-tomato", "No steam orders without a steamer");
+
+  const Plate steamed{{Ingredient::Tomato, IngredientState::Prepared, {Step::Chop, Step::Steam}}};
+  const Plate roasted{{Ingredient::Tomato, IngredientState::Prepared, {Step::Chop, Step::Heat}}};
+  Check(flow.Start({60, 25, {{"steamed-tomato", 4}}, {}}), "Start steam-only order");
+  bool consumed = false;
+  auto consume = [&]() { consumed = true; return true; };
+  Check(flow.SubmitPlate(roasted, consume).status == DeliveryStatus::NoActiveOrder &&
+        !consumed, "Roast cannot fill a steam order");
+  Check(flow.SubmitPlate({{Ingredient::Tomato, IngredientState::Prepared, {Step::Steam}}},
+                         consume).status == DeliveryStatus::InvalidRecipe && !consumed,
+        "Steaming alone skips the cutting board");
+  flow.Advance(4);
+  Check(flow.SubmitPlate(steamed, consume).status == DeliveryStatus::OrderExpired &&
+        !consumed && flow.GetHud().score == 0, "Expired steam order leaves the plate intact");
+  Check(flow.Start(KitchenOrders(true)), "Start kitchen with steamer");
+  flow.Advance(99);
+  Check(flow.SubmitPlate(steamed).status == DeliveryStatus::OrderExpired, "Wait for the next order");
+  flow.Advance(1);
+  Check(flow.SubmitPlate(steamed).points == 25, "New steam order opens at 100 seconds");
+  Check(flow.Start(KitchenOrders(true), ScoringMode::Streak) &&
+        flow.SubmitPlate(roasted).bonus == 0 && flow.SubmitPlate(steamed).bonus == 5 &&
+        flow.GetHud().score == 55, "Roast and steam count as separate orders in one streak");
+}
+
+void CheckSteamer(const ReviewLevel& level) {
+  // 只改测试用的草稿，原图的工位位置留给关卡设计。
+  ReviewLevelEditor editor(level);
+  for (int y = 0; y < kReviewHeight; ++y) {
+    for (int x = 0; x < kReviewWidth; ++x) {
+      const char tile = level.layout[kReviewHeight - 1 - y][x];
+      if (tile == '4' || tile == '8') editor.ToggleExtraStation({x, y}, tile);
+    }
+  }
+  Check(editor.ToggleExtraStation({0, 2}, '4') && editor.ToggleExtraStation({11, 0}, '8') &&
+        !editor.ToggleExtraStation({3, 4}, '4'), "Place one steamer and one bin");
+  std::stringstream saved;
+  Check(editor.Save(saved) && editor.ToggleExtraStation({0, 2}, '4') && editor.Load(saved),
+        "Reload optional stations");
+  KitchenTest test;
+  test.map = editor.Build();
+  auto& round = test.round;
+  auto& stations = round.Stations();
+  Check(test.map && stations.AddStation(2, StationKind::Supply, Ingredient::Tomato) &&
+        stations.AddStation(6, StationKind::CuttingBoard) &&
+        stations.AddStation(4, StationKind::Steamer) && stations.AddStation(8, StationKind::WasteBin) &&
+        stations.AddStation(9, StationKind::Plating) && stations.EnableRelocation(4, 3) &&
+        round.Start(KitchenOrders(true), ScoringMode::Streak), "Start movable steamer test");
+  const auto p1 = Player::One;
+  const auto p2 = Player::Two;
+  test.Chop(p1, 2);
+  test.Use(p1, 4, InteractionStatus::StartedSteaming);
+  round.Advance(2);
+  round.TogglePause();
+  StationSnapshot state{};
+  Check(round.Advance(20) == 0 && stations.ReadStation(4, state) && state.progress == 0.5 &&
+        !stations.BeginRelocation(4), "Pause freezes steaming and relocation");
+  round.TogglePause();
+  round.Advance(1);
+  const Cell target{0, 1};
+  Check(stations.BeginRelocation(4) &&
+        test.map->MoveStation(4, target, {target}) == MoveResult::PlayerPresent &&
+        stations.FinishRelocation(4, false) && stations.BeginRelocation(4) &&
+        test.map->MoveStation(4, target, {}) == MoveResult::Ok &&
+        stations.FinishRelocation(4, true), "Retry a blocked move while steaming");
+  Check(stations.TryInteract({1, 4, kNoFoodItem}).status == InteractionStatus::StillSteaming,
+        "Cannot take food at three seconds");
+  round.Advance(1);
+  test.Use(p2, 4, InteractionStatus::Taken);
+  test.PlateAndTake(p2);
+  auto plate = test.hands.HeldItem(p2);
+  Check(test.Serve(p2).points == 25 && !stations.GetPlate(plate) &&
+        test.Serve(p2).status == DeliveryStatus::PlateUnavailable && round.GetHud().score == 25,
+        "P2 serves P1's tomato once after four effective seconds");
+  test.Use(p1, 2, InteractionStatus::Supplied);
+  test.Use(p1, 8, InteractionStatus::Discarded);
+  Check(test.hands.HeldItem(p1) == kEmptyHand && round.Restart() &&
+        stations.ReadStation(4, state) && state.processing == ProcessingStage::Idle &&
+        state.relocation == RelocationStage::Waiting && round.GetHud().score == 0,
+        "Discard food and reset steamer, relocation timer and score");
+}
+
 void CheckKitchenRound(const ReviewLevel& level, ScoringMode mode) {
   KitchenTest test;
   test.map = LoadReviewLevel(level.id);
@@ -197,9 +286,11 @@ void CheckKitchenRound(const ReviewLevel& level, ScoringMode mode) {
 int main() {
   CheckScheduledOrders();
   CheckStreaks();
+  CheckSteamOrders();
   for (const auto& level : ReviewLevels()) {
+    CheckSteamer(level);
     CheckKitchenRound(level, ScoringMode::Standard);
     CheckKitchenRound(level, ScoringMode::Streak);
-    std::cout << level.name << ": three dishes passed (75 standard, 90 with streak)\n";
+    std::cout << level.name << ": steam and relocation passed, original dishes 75/90\n";
   }
 }

@@ -40,7 +40,7 @@ bool WriteLayout(const ReviewLevelEditor& editor, const std::string& path) {
 #endif
 }
 
-enum class Tool { Move, Wall, Erase };
+enum class Tool { Move, Wall, Erase, Steamer, Waste };
 enum class Pending { None, Back, Load, Reset };
 
 class EditorUI {
@@ -72,6 +72,8 @@ class EditorUI {
     if (tool == Tool::Move) Hint("点选工位或出生点，再点一个空格放下");
     if (tool == Tool::Wall) Hint("点击空地放置墙体");
     if (tool == Tool::Erase) Hint("点击墙体恢复为空地");
+    if (tool == Tool::Steamer || tool == Tool::Waste)
+      Hint("点空格放置，点同一个工位可撤掉。每种只能放一个");
   }
 
   bool Click(const Vec2& world) {
@@ -93,6 +95,14 @@ class EditorUI {
         Hint("已移动。可继续选择工位或出生点");
       } else {
         Hint("目标格需要是空地");
+      }
+    } else if (tool_ == Tool::Steamer || tool_ == Tool::Waste) {
+      const char id = tool_ == Tool::Steamer ? '4' : '8';
+      if (!editor_.ToggleExtraStation(cell, id)) {
+        Hint("请选择空格。已有的工位请用移动工具调整");
+      } else {
+        const char tile = editor_.Layout()[kReviewHeight - 1 - cell.y][cell.x];
+        Hint(tile == '.' ? "已撤掉工位" : "已放好工位，可以点试玩查看效果");
       }
     } else if (!editor_.SetWall(cell, tool_ == Tool::Wall)) {
       Hint("工位和出生点需要用移动工具调整");
@@ -214,6 +224,8 @@ cocos2d::Scene* CreateLevelEditor(const ReviewLevel& level) {
   Button(scene, "移动", 110, 609, 124, kPaper, [editor]() { editor->Select(Tool::Move); });
   Button(scene, "放墙", 246, 609, 124, kPaper, [editor]() { editor->Select(Tool::Wall); });
   Button(scene, "擦墙", 382, 609, 124, kPaper, [editor]() { editor->Select(Tool::Erase); });
+  Button(scene, "蒸锅", 518, 609, 124, kPaper, [editor]() { editor->Select(Tool::Steamer); });
+  Button(scene, "垃圾桶", 654, 609, 124, kPaper, [editor]() { editor->Select(Tool::Waste); });
   Button(scene, "恢复初始", 125, 49, 154, kPaper, [editor]() { editor->Reset(); });
   Button(scene, "读取存档", 459, 49, 142, kPaper, [editor]() { editor->Load(); });
   Button(scene, "保存地图", 615, 49, 142, kMint, [editor]() { editor->Save(); });

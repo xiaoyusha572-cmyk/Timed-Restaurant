@@ -6,7 +6,7 @@
 
 namespace kitchen {
 
-// 这里列出三道菜的食材、加工步骤和出餐分数。
+// 每道菜按食材和加工顺序来认，蒸过的番茄和烤过的番茄分开算。
 const std::vector<Recipe>& Recipes() {
     static const std::vector<Recipe> recipes = {
         {"grilled-meat", "烤肉", {{Ingredient::Meat, {Step::Heat}}}, 20},
@@ -16,6 +16,9 @@ const std::vector<Recipe>& Recipes() {
         }, 30},
         {"roasted-tomato", "烤番茄", {
             {Ingredient::Tomato, {Step::Chop, Step::Heat}}
+        }, 25},
+        {"steamed-tomato", "蒸番茄", {
+            {Ingredient::Tomato, {Step::Chop, Step::Steam}}
         }, 25}
     };
     return recipes;
