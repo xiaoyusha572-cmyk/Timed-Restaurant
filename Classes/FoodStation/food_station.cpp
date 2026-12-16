@@ -9,8 +9,31 @@
 namespace kitchen {
 namespace {
 
-constexpr double kCookedAfterSeconds = 3.0;
-constexpr double kBurnedAfterSeconds = 6.0;
+struct TimedProcess {
+    Step step;
+    double readyAfter;
+    double stopAfter;
+    InteractionStatus started;
+    InteractionStatus waiting;
+    ProcessingStage active;
+};
+
+constexpr TimedProcess kStoveProcess{
+    Step::Heat, 3.0, 6.0, InteractionStatus::StartedHeating,
+    InteractionStatus::StillHeating, ProcessingStage::Heating
+};
+constexpr TimedProcess kSteamerProcess{
+    Step::Steam, 4.0, 4.0, InteractionStatus::StartedSteaming,
+    InteractionStatus::StillSteaming, ProcessingStage::Steaming
+};
+
+const TimedProcess* TimedProcessFor(StationKind kind) {
+    switch (kind) {
+    case StationKind::Stove: return &kStoveProcess;
+    case StationKind::Steamer: return &kSteamerProcess;
+    default: return nullptr;
+    }
+}
 
 } // namespace
 
@@ -24,6 +47,7 @@ bool InteractionResult::Accepted() const noexcept {
     case InteractionStatus::PlacedForChopping:
     case InteractionStatus::Chopped:
     case InteractionStatus::PlatePlaced:
+    case InteractionStatus::StartedSteaming:
         return true;
     default:
         return false;
@@ -34,7 +58,46 @@ bool FoodStations::AddStation(StationId id, StationKind kind, Ingredient supplie
     if (id <= 0) {
         return false;
     }
-    return stations_.emplace(id, Station{kind, supplied, kNoFoodItem, 0.0}).second;
+    return stations_.emplace(id, Station{kind, supplied, kNoFoodItem, 0.0,
+                                        0.0, 0.0, false}).second;
+}
+
+bool FoodStations::EnableRelocation(StationId id, double intervalSeconds) {
+    const auto found = stations_.find(id);
+    if (found == stations_.end() || found->second.relocationInterval > 0.0 ||
+        !std::isfinite(intervalSeconds) || intervalSeconds <= 0.0) {
+        return false;
+    }
+    found->second.relocationInterval = intervalSeconds;
+    found->second.relocationRemaining = intervalSeconds;
+    return true;
+}
+
+bool FoodStations::BeginRelocation(StationId id) {
+    const auto found = stations_.find(id);
+    if (found == stations_.end()) {
+        return false;
+    }
+    auto& station = found->second;
+    if (station.relocationInterval == 0.0 || station.relocationRemaining > 0.0 ||
+        station.moving) {
+        return false;
+    }
+    station.moving = true;
+    return true;
+}
+
+bool FoodStations::FinishRelocation(StationId id, bool moved) {
+    const auto found = stations_.find(id);
+    if (found == stations_.end() || !found->second.moving) {
+        return false;
+    }
+    auto& station = found->second;
+    station.moving = false;
+    if (moved) {
+        station.relocationRemaining = station.relocationInterval;
+    }
+    return true;
 }
 
 ItemId FoodStations::CreateItem(bool isPlate, Plate contents) {
@@ -60,6 +123,9 @@ InteractionResult FoodStations::TryInteract(const InteractionRequest& request) {
         return {InteractionStatus::UnknownStation, hand};
     }
     auto& station = found->second;
+    if (station.moving) {
+        return {InteractionStatus::StationMoving, hand};
+    }
     switch (station.kind) {
     case StationKind::Supply:
         if (hand != kNoFoodItem) {
@@ -68,11 +134,19 @@ InteractionResult FoodStations::TryInteract(const InteractionRequest& request) {
         hand = CreateItem(false, {{station.supplied, IngredientState::Raw, {}}});
         return {InteractionStatus::Supplied, hand};
     case StationKind::Stove:
-        return {UseStove(station, hand), hand};
+    case StationKind::Steamer:
+        return {UseTimedStation(station, hand), hand};
     case StationKind::Plating:
         return {UsePlating(station, hand), hand};
     case StationKind::CuttingBoard:
         return {UseCuttingBoard(station, hand), hand};
+    case StationKind::WasteBin:
+        if (hand == kNoFoodItem) {
+            return {InteractionStatus::StationEmpty, hand};
+        }
+        items_.erase(hand);
+        hand = kNoFoodItem;
+        return {InteractionStatus::Discarded, hand};
     }
     return {InteractionStatus::InvalidItem, hand};
 }
@@ -105,7 +179,8 @@ InteractionStatus FoodStations::UseCuttingBoard(Station& station, ItemId& hand) 
     return InteractionStatus::Taken;
 }
 
-InteractionStatus FoodStations::UseStove(Station& station, ItemId& hand) {
+InteractionStatus FoodStations::UseTimedStation(Station& station, ItemId& hand) {
+    const auto& process = *TimedProcessFor(station.kind);
     if (hand != kNoFoodItem) {
         if (station.item != kNoFoodItem) {
             return InteractionStatus::StationOccupied;
@@ -113,19 +188,21 @@ InteractionStatus FoodStations::UseStove(Station& station, ItemId& hand) {
         const auto& item = items_.at(hand);
         const auto& food = item.contents.front();
         if (item.isPlate || food.state == IngredientState::Burned ||
-            std::find(food.steps.begin(), food.steps.end(), Step::Heat) != food.steps.end()) {
+            std::any_of(food.steps.begin(), food.steps.end(), [](Step step) {
+                return step == Step::Heat || step == Step::Steam;
+            })) {
             return InteractionStatus::InvalidItem;
         }
         station.item = hand;
         station.elapsed = 0.0;
         hand = kNoFoodItem;
-        return InteractionStatus::StartedHeating;
+        return process.started;
     }
     if (station.item == kNoFoodItem) {
         return InteractionStatus::StationEmpty;
     }
-    if (station.elapsed < kCookedAfterSeconds) {
-        return InteractionStatus::StillHeating;
+    if (station.elapsed < process.readyAfter) {
+        return process.waiting;
     }
     const ItemId item = station.item;
     station.item = kNoFoodItem;
@@ -175,18 +252,19 @@ void FoodStations::Advance(double effectiveSeconds) {
     }
     for (auto& entry : stations_) {
         auto& station = entry.second;
-        if (station.kind != StationKind::Stove || station.item == kNoFoodItem ||
-            station.elapsed >= kBurnedAfterSeconds) {
+        station.relocationRemaining = std::max(0.0, station.relocationRemaining - effectiveSeconds);
+        const auto* process = TimedProcessFor(station.kind);
+        if (!process || station.item == kNoFoodItem || station.elapsed >= process->stopAfter) {
             continue;
         }
-        const double next = std::min(kBurnedAfterSeconds, station.elapsed + effectiveSeconds);
+        const double next = std::min(process->stopAfter, station.elapsed + effectiveSeconds);
         auto& food = items_.at(station.item).contents.front();
         // 跨过两个阈值时，仍先记录完成加热，再标记烧焦。
-        if (station.elapsed < kCookedAfterSeconds && next >= kCookedAfterSeconds) {
-            food.steps.push_back(Step::Heat);
+        if (station.elapsed < process->readyAfter && next >= process->readyAfter) {
+            food.steps.push_back(process->step);
             food.state = IngredientState::Prepared;
         }
-        if (next >= kBurnedAfterSeconds) {
+        if (process->stopAfter > process->readyAfter && next >= process->stopAfter) {
             food.state = IngredientState::Burned;
         }
         station.elapsed = next;
@@ -199,6 +277,8 @@ void FoodStations::Reset() {
     for (auto& entry : stations_) {
         entry.second.item = kNoFoodItem;
         entry.second.elapsed = 0.0;
+        entry.second.relocationRemaining = entry.second.relocationInterval;
+        entry.second.moving = false;
     }
     // 保留递增编号，避免重开后把旧物品编号认成新物品。
 }
@@ -209,7 +289,15 @@ bool FoodStations::ReadStation(StationId id, StationSnapshot& snapshot) const {
         return false;
     }
     const auto& station = found->second;
-    snapshot = {station.kind, station.item, ProcessingStage::Idle, 0.0};
+    snapshot = {station.kind, station.item, ProcessingStage::Idle, 0.0, RelocationStage::Fixed};
+    if (station.relocationInterval > 0.0) {
+        snapshot.relocation = RelocationStage::Waiting;
+        if (station.moving) {
+            snapshot.relocation = RelocationStage::Moving;
+        } else if (station.relocationRemaining == 0.0) {
+            snapshot.relocation = RelocationStage::Due;
+        }
+    }
     if (station.item == kNoFoodItem) {
         return true;
     }
@@ -218,14 +306,15 @@ bool FoodStations::ReadStation(StationId id, StationSnapshot& snapshot) const {
         const bool chopped = ingredient.state == IngredientState::Prepared;
         snapshot.processing = chopped ? ProcessingStage::Ready : ProcessingStage::AwaitingChop;
         snapshot.progress = chopped ? 1.0 : 0.0;
-    } else if (station.kind == StationKind::Stove) {
-        snapshot.progress = std::min(1.0, station.elapsed / kCookedAfterSeconds);
-        if (station.elapsed >= kBurnedAfterSeconds) {
+    } else if (const auto* process = TimedProcessFor(station.kind)) {
+        snapshot.progress = std::min(1.0, station.elapsed / process->readyAfter);
+        const auto& ingredient = items_.at(station.item).contents.front();
+        if (ingredient.state == IngredientState::Burned) {
             snapshot.processing = ProcessingStage::Burned;
-        } else if (station.elapsed >= kCookedAfterSeconds) {
+        } else if (station.elapsed >= process->readyAfter) {
             snapshot.processing = ProcessingStage::Ready;
         } else {
-            snapshot.processing = ProcessingStage::Heating;
+            snapshot.processing = process->active;
         }
     }
     return true;

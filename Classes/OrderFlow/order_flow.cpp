@@ -34,6 +34,7 @@ const char* StepName(Step step) {
     switch (step) {
     case Step::Chop: return "Chop";
     case Step::Heat: return "Heat";
+    case Step::Steam: return "Steam";
     }
     return "Unknown step";
 }
