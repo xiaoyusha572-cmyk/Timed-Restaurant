@@ -12,7 +12,7 @@ using ItemId = int;
 
 constexpr ItemId kNoFoodItem = 0;
 
-enum class StationKind { Supply, Stove, Plating, CuttingBoard };
+enum class StationKind { Supply, Stove, Plating, CuttingBoard, Steamer, WasteBin };
 enum class InteractionStatus {
     Supplied,
     StartedHeating,
@@ -28,16 +28,21 @@ enum class InteractionStatus {
     InvalidItem,
     PlacedForChopping,
     Chopped,
-    PlatePlaced
+    PlatePlaced,
+    StartedSteaming,
+    StillSteaming,
+    StationMoving
 };
 
-enum class ProcessingStage { Idle, AwaitingChop, Heating, Ready, Burned };
+enum class ProcessingStage { Idle, AwaitingChop, Heating, Ready, Burned, Steaming };
+enum class RelocationStage { Fixed, Waiting, Due, Moving };
 
 struct StationSnapshot {
     StationKind kind;
     ItemId item;
     ProcessingStage processing;
     double progress; // 当前加工进度，范围为 0 到 1。
+    RelocationStage relocation;
 };
 
 struct InteractionRequest {
@@ -59,6 +64,13 @@ class FoodStations {
 public:
     bool AddStation(StationId id, StationKind kind,
                     Ingredient supplied = Ingredient::Meat);
+
+    // A 负责地图坐标与碰撞校验。B 按有效局内时间发起移位。
+    bool EnableRelocation(StationId id, double intervalSeconds);
+    bool BeginRelocation(StationId id);
+    // 地图拒绝移位时保留到期状态，等待下次尝试。
+    bool FinishRelocation(StationId id, bool moved);
+
     InteractionResult TryInteract(const InteractionRequest& request);
     // 使用 C 的 Advance 返回值，暂停时传入 0。
     void Advance(double effectiveSeconds);
@@ -84,11 +96,14 @@ private:
         Ingredient supplied;
         ItemId item;
         double elapsed;
+        double relocationInterval;
+        double relocationRemaining;
+        bool moving;
     };
 
     ItemId CreateItem(bool isPlate, Plate contents);
     InteractionStatus UseCuttingBoard(Station& station, ItemId& hand);
-    InteractionStatus UseStove(Station& station, ItemId& hand);
+    InteractionStatus UseTimedStation(Station& station, ItemId& hand);
     InteractionStatus UsePlating(Station& station, ItemId& hand);
 
     std::unordered_map<StationId, Station> stations_;

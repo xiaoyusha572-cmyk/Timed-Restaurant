@@ -7,7 +7,7 @@
 namespace kitchen {
 
 enum class Ingredient { Meat, Tomato, Lettuce };
-enum class Step { Chop, Heat };
+enum class Step { Chop, Heat, Steam };
 enum class IngredientState { Raw, Prepared, Burned };
 
 struct PlateIngredient {
