@@ -11,7 +11,9 @@ using namespace kitchen;
 
 constexpr StationId kTomatoSupply = 2;
 constexpr StationId kLettuceSupply = 3;
+constexpr StationId kSteamer = 4;
 constexpr StationId kCuttingBoard = 6;
+constexpr StationId kWasteBin = 8;
 
 void Require(bool passed, const char* description) {
     if (!passed) {
@@ -226,6 +228,117 @@ void CheckSaladAndPlateTransfer(FoodStations& kitchen, OrderFlow& orders) {
         "reset clears board contents and invalidates the old ingredient");
 }
 
+void CheckSteamingAndMixedPlate(FoodStations& kitchen, OrderFlow& orders) {
+    Require(orders.Start({60.0, 20, {{"grilled-meat", 45.0}}}),
+        "start a round with the existing menu");
+    const auto tomato = ChopFromSupply(kitchen, 0, kTomatoSupply);
+    const auto started = kitchen.TryInteract({0, kSteamer, tomato});
+    Require(started.Accepted() && started.status == InteractionStatus::StartedSteaming &&
+        started.heldItem == kNoFoodItem, "the steamer takes the chopped tomato");
+    kitchen.Advance(orders.Advance(2.0));
+    Require(orders.Pause(), "pause steaming");
+    kitchen.Advance(orders.Advance(10.0));
+    StationSnapshot steamer{};
+    Require(kitchen.ReadStation(kSteamer, steamer) && steamer.item == tomato &&
+        steamer.processing == ProcessingStage::Steaming && steamer.progress == 0.5 &&
+        kitchen.TryInteract({1, kSteamer, kNoFoodItem}).status == InteractionStatus::StillSteaming,
+        "the paused steamer stays halfway and cannot be emptied early");
+    Require(orders.Resume(), "resume steaming");
+    kitchen.Advance(orders.Advance(20.0));
+    Require(kitchen.ReadStation(kSteamer, steamer) &&
+        steamer.processing == ProcessingStage::Ready && steamer.progress == 1.0,
+        "steam cooking stops at ready without burning");
+    const auto steamed = kitchen.TryInteract({1, kSteamer, kNoFoodItem});
+    Require(steamed.status == InteractionStatus::Taken && steamed.heldItem == tomato &&
+        kitchen.TryInteract({0, kSteamer, kNoFoodItem}).status == InteractionStatus::StationEmpty &&
+        kitchen.TryInteract({1, 7, steamed.heldItem}).status == InteractionStatus::InvalidItem &&
+        kitchen.TryInteract({1, kSteamer, steamed.heldItem}).status == InteractionStatus::InvalidItem,
+        "only one player takes the food and it cannot be cooked twice");
+    Require(kitchen.TryInteract({1, 9, steamed.heldItem}).status == InteractionStatus::Plated,
+        "the steamed item can be plated");
+
+    const auto meat = kitchen.TryInteract({0, 1, kNoFoodItem});
+    Require(kitchen.TryInteract({0, 7, meat.heldItem}).status == InteractionStatus::StartedHeating,
+        "stove is available for another ingredient");
+    kitchen.Advance(orders.Advance(3.0));
+    const auto grilled = kitchen.TryInteract({0, 7, kNoFoodItem});
+    Require(grilled.heldItem == meat.heldItem &&
+        kitchen.TryInteract({0, 9, grilled.heldItem}).status == InteractionStatus::Plated,
+        "grilled meat joins the same plate");
+    const auto lettuce = ChopFromSupply(kitchen, 1, kLettuceSupply);
+    Require(kitchen.TryInteract({1, 9, lettuce}).status == InteractionStatus::Plated,
+        "lettuce joins the same plate");
+    const auto combined = kitchen.TryInteract({1, 9, kNoFoodItem});
+    const auto* plate = kitchen.GetPlate(combined.heldItem);
+    Require(plate && plate->size() == 3 &&
+        plate->at(0).ingredient == Ingredient::Tomato &&
+        plate->at(0).steps == std::vector<Step>{Step::Chop, Step::Steam} &&
+        plate->at(1).ingredient == Ingredient::Meat &&
+        plate->at(1).steps == std::vector<Step>{Step::Heat} &&
+        plate->at(2).ingredient == Ingredient::Lettuce &&
+        plate->at(2).steps == std::vector<Step>{Step::Chop},
+        "C receives all three ingredients with their own ordered processing histories");
+    Require(orders.SubmitPlate(*plate).status == DeliveryStatus::InvalidRecipe &&
+        kitchen.GetPlate(combined.heldItem) && orders.GetHud().score == 0,
+        "the existing menu rejects an unknown combination without consuming it");
+    const auto discarded = kitchen.TryInteract({1, kWasteBin, combined.heldItem});
+    Require(discarded.Accepted() && discarded.status == InteractionStatus::Discarded &&
+        discarded.heldItem == kNoFoodItem && !kitchen.GetPlate(combined.heldItem) &&
+        kitchen.TryInteract({1, kWasteBin, kNoFoodItem}).status == InteractionStatus::StationEmpty,
+        "the waste bin reliably discards a held plate once");
+    const auto raw = kitchen.TryInteract({0, 1, kNoFoodItem});
+    Require(kitchen.TryInteract({0, kWasteBin, raw.heldItem}).status ==
+        InteractionStatus::Discarded && !kitchen.GetIngredient(raw.heldItem),
+        "the waste bin can also clear a single ingredient");
+}
+
+void CheckRelocation(FoodStations& kitchen, OrderFlow& orders) {
+    Require(orders.Start({30.0, 0, {}}) &&
+        !kitchen.EnableRelocation(7, std::numeric_limits<double>::infinity()) &&
+        !kitchen.EnableRelocation(7, 0.0) && !kitchen.EnableRelocation(99, 2.0) &&
+        kitchen.EnableRelocation(7, 2.0) && !kitchen.EnableRelocation(7, 1.0),
+        "a station gets a single positive finite relocation interval");
+    Require(!kitchen.BeginRelocation(7) && !kitchen.BeginRelocation(9),
+        "relocation starts only for an enabled station when due");
+    const auto meat = kitchen.TryInteract({0, 1, kNoFoodItem});
+    const auto lettuce = kitchen.TryInteract({1, kLettuceSupply, kNoFoodItem});
+    Require(kitchen.TryInteract({0, 7, meat.heldItem}).status == InteractionStatus::StartedHeating,
+        "moving stove starts with an ingredient");
+    kitchen.Advance(orders.Advance(1.0));
+    Require(orders.Pause(), "pause a moving-station round");
+    kitchen.Advance(orders.Advance(10.0));
+    Require(!kitchen.BeginRelocation(7), "paused time does not reach the relocation threshold");
+    Require(orders.Resume(), "resume moving-station round");
+    kitchen.Advance(orders.Advance(1.0));
+    StationSnapshot stove{};
+    Require(kitchen.ReadStation(7, stove) && stove.relocation == RelocationStage::Due &&
+        stove.item == meat.heldItem && stove.processing == ProcessingStage::Heating &&
+        stove.progress == 2.0 / 3.0, "due station retains cooking progress");
+    Require(kitchen.BeginRelocation(7) && !kitchen.BeginRelocation(7),
+        "only one relocation may be in progress");
+    const auto rejected = kitchen.TryInteract({1, 7, lettuce.heldItem});
+    Require(!rejected.Accepted() && rejected.status == InteractionStatus::StationMoving &&
+        rejected.heldItem == lettuce.heldItem && kitchen.ReadStation(7, stove) &&
+        stove.relocation == RelocationStage::Moving, "moving station preserves player hands");
+    Require(kitchen.FinishRelocation(7, false) && kitchen.ReadStation(7, stove) &&
+        stove.relocation == RelocationStage::Due && stove.item == meat.heldItem &&
+        kitchen.BeginRelocation(7) && kitchen.FinishRelocation(7, true) &&
+        kitchen.ReadStation(7, stove) && stove.relocation == RelocationStage::Waiting &&
+        stove.progress == 2.0 / 3.0, "a failed move stays due and a successful move rearms it");
+    kitchen.Advance(orders.Advance(1.0));
+    const auto ready = kitchen.TryInteract({0, 7, kNoFoodItem});
+    Require(ready.status == InteractionStatus::Taken && ready.heldItem == meat.heldItem,
+        "the same food can be taken after its stove moves and finishes cooking");
+    kitchen.Advance(orders.Advance(1.0));
+    Require(kitchen.BeginRelocation(7), "the next interval schedules another move");
+    kitchen.Reset();
+    Require(kitchen.ReadStation(7, stove) && stove.relocation == RelocationStage::Waiting &&
+        stove.item == kNoFoodItem && !kitchen.FinishRelocation(7, true) &&
+        !kitchen.BeginRelocation(7), "restart clears work in flight and resets its timer");
+    kitchen.Advance(2.0);
+    Require(kitchen.BeginRelocation(7), "restart retains the configured interval");
+}
+
 } // namespace
 
 int main() {
@@ -235,6 +348,8 @@ int main() {
         kitchen.AddStation(kTomatoSupply, StationKind::Supply, Ingredient::Tomato) &&
         kitchen.AddStation(kLettuceSupply, StationKind::Supply, Ingredient::Lettuce) &&
         kitchen.AddStation(kCuttingBoard, StationKind::CuttingBoard) &&
+        kitchen.AddStation(kSteamer, StationKind::Steamer) &&
+        kitchen.AddStation(kWasteBin, StationKind::WasteBin) &&
         kitchen.AddStation(7, StationKind::Stove) &&
         kitchen.AddStation(9, StationKind::Plating) &&
         !kitchen.AddStation(7, StationKind::Plating) &&
@@ -252,4 +367,8 @@ int main() {
     kitchen.Reset();
     CheckSaladAndPlateTransfer(kitchen, orders);
     Require(orders.GetHud().score == 55, "C records both correct stage-two dishes");
+    kitchen.Reset();
+    CheckSteamingAndMixedPlate(kitchen, orders);
+    kitchen.Reset();
+    CheckRelocation(kitchen, orders);
 }
