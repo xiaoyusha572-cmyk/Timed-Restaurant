@@ -25,9 +25,12 @@ const char* TileTitle(char tile) {
     case '1': return "肉";
     case '2': return "番茄";
     case '3': return "生菜";
+    case '4': return "蒸锅";
     case '6': return "砧板";
     case '7': return "炉子";
+    case '8': return "垃圾桶";
     case '9': return "装盘";
+    case 'T': return "炉位";
     case 'S': return "出餐";
     case 'A': return "P1";
     case 'B': return "P2";

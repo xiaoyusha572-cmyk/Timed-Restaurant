@@ -16,8 +16,15 @@ constexpr int kReviewHeight = 6;
 using ReviewLayout = std::array<std::string, kReviewHeight>;
 
 // Rows are written top-down. A/B are spawn cells and S is station 10.
-inline std::unique_ptr<KitchenMap> LoadReviewLayout(const ReviewLayout& rows) {
-  const std::string stations = "123679S";
+inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
+  std::string stations = "123679S";
+  // Legacy layouts have no route or third-stage equipment.
+  for (const auto& row : rows) {
+    if (row.find_first_of("48T") != std::string::npos) {
+      stations += "48";
+      break;
+    }
+  }
   std::array<Cell, 2> spawns{};
   std::array<bool, 2> spawned{};
   std::vector<int> tiles;
@@ -33,7 +40,7 @@ inline std::unique_ptr<KitchenMap> LoadReviewLayout(const ReviewLayout& rows) {
         spawned[player] = true;
         spawns[player] = {x, y};
         tiles.push_back(0);
-      } else if (symbol == '.' || symbol == '#') {
+      } else if (symbol == '.' || symbol == '#' || symbol == 'T') {
         tiles.push_back(symbol == '#' ? -1 : 0);
       } else {
         if (stations.find(symbol) == std::string::npos) return nullptr;
@@ -74,6 +81,33 @@ inline std::unique_ptr<KitchenMap> LoadReviewLayout(const ReviewLayout& rows) {
   return map;
 }
 
+inline Cell FindMarker(const ReviewLayout& rows, char marker) {
+  for (int i = 0; i < kReviewHeight; ++i) {
+    const auto x = rows[i].find(marker);
+    if (x != std::string::npos)
+      return {static_cast<int>(x), kReviewHeight - 1 - i};
+  }
+  return {-1, -1};
+}
+
+inline std::unique_ptr<KitchenMap> LoadReviewLayout(const ReviewLayout& rows) {
+  auto map = BuildLayout(rows);
+  if (!map) return nullptr;
+  const Cell target = FindMarker(rows, 'T');
+  if (!map->Contains(target)) {
+    if (FindMarker(rows, '4').x >= 0) return nullptr;
+    return map;
+  }
+  // T is walkable. Validate both arrangements before accepting the draft.
+  auto alternate = rows;
+  const Cell stove = FindMarker(rows, '7');
+  alternate[kReviewHeight - 1 - target.y][target.x] = '7';
+  if (FindMarker(alternate, 'T').x >= 0) return nullptr;
+  alternate[kReviewHeight - 1 - stove.y][stove.x] = '.';
+  if (!BuildLayout(alternate)) return nullptr;
+  return map;
+}
+
 struct ReviewLevel {
   const char* id;
   const char* name;
@@ -84,12 +118,12 @@ inline const std::array<ReviewLevel, 2>& ReviewLevels() {
   static const std::array<ReviewLevel, 2> levels{{
       {"island",
        "Central Island",
-       {{"..3.....9.S.", "............", ".6..####....", "....####..7.",
-         "..A......B..", ".2.......1.."}}},
+       {{"..3..4..9.S.", "............", ".6..####....", "....####..7.",
+         "..A......B..", ".2..8..T.1.."}}},
       {"corridors",
        "Offset Passage",
-       {{"2.3..#...9.S", ".....#......", ".6...#....7.", "..A.....B...",
-         ".....#......", ".....#..1..."}}},
+       {{"2.3..#.4.9.S", ".....#......", ".6...#....7.", "..A.....B...",
+         ".....#......", "..8..#..1.T."}}},
   }};
   return levels;
 }

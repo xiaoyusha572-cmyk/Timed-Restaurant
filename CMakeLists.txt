@@ -116,6 +116,7 @@ elseif(APPLE)
             )
         list(APPEND GAME_SOURCE
              proj.ios_mac/mac/main.cpp
+             Classes/Player/mac_game_keys.mm
              proj.ios_mac/mac/Prefix.pch
              ${APP_UI_RES}
              )

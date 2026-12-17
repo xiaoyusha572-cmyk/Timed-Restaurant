@@ -49,3 +49,18 @@ Codex 辅助实现 player_interaction.h 的独立持物状态、面向工位查�
 Codex 辅助实现原创联调地图、可达性校验、关卡目录与流式编辑器核心，并补充地图边界和编辑保存加载测试，见 REVIEW_LEVELS.md。
 
 2026-12-15：C 使用 Codex 辅助实现选关、编辑和试玩界面、连单奖励与结算，并补充两张图的出餐测试。涉及 Classes/OrderFlow、Classes/Player/InputProbe.cpp、游戏启动入口和测试。Windows 上使用 Cocos 模拟输入检查了界面流程，双人键盘操作待小组复测。
+
+### 2026-12-16 A 角色与地图反馈
+Codex 辅助设计、实现并检查 Player/InputProbe.cpp、Player/chef_pose.h 和
+tests/chef_pose_test.cpp。厨师、方向箭头和边缘由 DrawNode 绘制，无外部素材。
+WalkCycle 封装单人步幅，按碰撞结算后的实际位移推进。场景持有节点，
+ChefView 仅借用。固定两人的 std::array 下标访问 O(1)，无扩容失效，
+场景销毁后不得继续使用节点指针。目标框只表示空间命中，不判定加工许可。
+Mac Debug 中已观察中央岛台双人对准不同供料点及 P1 取番茄。
+
+### 2026-12-17 A 动态炉位联调
+Codex 协助修改 Map/review_levels.h、Player/InputProbe.cpp，新增
+Map/stove_route.h 和 tests/stove_route_test.cpp。基于 C 4a2cf0e 增量套用
+B 6ff6767。4 蒸锅、8 垃圾桶、7 炉子，T 是可走的备用炉位。
+每 12 个有效秒尝试交换 7/T，受阻后下一有效帧重试。两种布局分别做
+可达性校验。旧版不含 4、8、T 的存档保留固定炉子。
