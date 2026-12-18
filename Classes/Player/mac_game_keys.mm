@@ -5,6 +5,7 @@
 #import <Cocoa/Cocoa.h>
 #import <Carbon/Carbon.h>
 #import <IOKit/hidsystem/IOLLEvent.h>
+#import <objc/runtime.h>
 
 namespace kitchen {
 namespace {
@@ -26,6 +27,22 @@ constexpr Binding kGameKeys[] = {
     {kVK_UpArrow, Key::KEY_UP_ARROW},
     {kVK_DownArrow, Key::KEY_DOWN_ARROW},
     {kVK_Tab, Key::KEY_TAB}, {kVK_Escape, Key::KEY_ESCAPE}};
+NSTextInputContext* NoTextInputContext(id, SEL) {
+  return nil;
+}
+
+Class GameInputViewClass(Class base) {
+  // Limit the override to the game's view instance, without changing GLFW.
+  static Class subclass = [base]() {
+    Class result = objc_allocateClassPair(base, "KitchenKeyboardView", 0);
+    if (!result) return static_cast<Class>(Nil);
+    class_addMethod(result, @selector(inputContext),
+                    reinterpret_cast<IMP>(NoTextInputContext), "@@:");
+    objc_registerClassPair(result);
+    return result;
+  }();
+  return class_getSuperclass(subclass) == base ? subclass : Nil;
+}
 }  // namespace
 
 void InstallGameKeys(cocos2d::Scene* scene,
@@ -34,6 +51,13 @@ void InstallGameKeys(cocos2d::Scene* scene,
   NSWindow* window = (NSWindow*)cocos2d::Director::getInstance()
                          ->getOpenGLView()->getCocoaWindow();
   if (!window) return;
+  NSView* view = window.contentView;
+  Class original = view ? object_getClass(view) : Nil;
+  Class keyboard_view = original ? GameInputViewClass(original) : Nil;
+  if (keyboard_view) {
+    [[view inputContext] discardMarkedText];
+    object_setClass(view, keyboard_view);
+  }
   // Handle gameplay keys before Cocoa can pass them to the input method.
   __block std::bitset<128> held;
   id monitor = [NSEvent
@@ -77,7 +101,9 @@ void InstallGameKeys(cocos2d::Scene* scene,
                                  clear();
                                }];
   const auto previous = scene->getOnExitCallback();
-  scene->setOnExitCallback([monitor, center, observer, previous]() {
+  scene->setOnExitCallback([monitor, center, observer, previous, view, original, keyboard_view]() {
+    if (keyboard_view && object_getClass(view) == keyboard_view)
+      object_setClass(view, original);
     [NSEvent removeMonitor:monitor];
     [center removeObserver:observer];
     if (previous) previous();
