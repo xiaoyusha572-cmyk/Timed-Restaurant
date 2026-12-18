@@ -21,6 +21,7 @@ struct StepContribution {
 struct IngredientContributions {
     int suppliedBy = kNoContributor;
     std::vector<StepContribution> processing;
+    int platedBy = kNoContributor; // 该份食材首次成功入盘的玩家。
 };
 
 struct PlateIngredient {

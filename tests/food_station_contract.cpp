@@ -379,20 +379,22 @@ void CheckMenuDish(FoodStations& kitchen, const std::vector<MenuIngredient>& ing
         }
         Require(kitchen.TryInteract({player, 9, item}).status == InteractionStatus::Plated,
             "each prepared ingredient enters the shared plate");
+        Require(kitchen.TryInteract({player, 9, item}).status == InteractionStatus::InvalidHand,
+            "the consumed ingredient cannot be added again");
     }
     const auto picked = kitchen.TryInteract({0, 9, kNoFoodItem});
     const auto* plate = kitchen.GetPlate(picked.heldItem);
-    Require(plate && plate->size() == ingredients.size() &&
-        kitchen.GetPlatePlatingPlayer(picked.heldItem) ==
-            static_cast<int>((ingredients.size() - 1) % 2),
-        "the entire dish has one assembly credit for the last ingredient added");
+    Require(plate && plate->size() == ingredients.size(),
+        "each portion is added to the shared plate exactly once");
     for (std::size_t i = 0; i < ingredients.size(); ++i) {
         const auto& food = plate->at(i);
         const auto& expected = ingredients[i];
+        const auto player = static_cast<int>(i % 2);
         Require(food.ingredient == expected.ingredient && food.state == IngredientState::Prepared &&
-            food.steps == expected.steps && food.contributions.suppliedBy == static_cast<int>(i % 2) &&
-            food.contributions.processing.size() == expected.steps.size(),
-            "the shared plate holds the exact ingredients, order of steps and supply credit");
+            food.steps == expected.steps && food.contributions.suppliedBy == player &&
+            food.contributions.processing.size() == expected.steps.size() &&
+            food.contributions.platedBy == player,
+            "each portion keeps its own supply, processing and first plating credit");
         for (std::size_t j = 0; j < expected.steps.size(); ++j) {
             Require(food.contributions.processing[j].step == expected.steps[j] &&
                 food.contributions.processing[j].playerIndex == i % 2,
@@ -406,6 +408,8 @@ void CheckContributionHandoff(FoodStations& kitchen) {
     const auto supplied = kitchen.TryInteract({0, 2, kNoFoodItem});
     const auto item = supplied.heldItem;
     Require(supplied.Accepted() &&
+        kitchen.TryInteract({0, 9, item}).status == InteractionStatus::InvalidItem &&
+        kitchen.GetIngredient(item)->contributions.platedBy == kNoContributor &&
         kitchen.TryInteract({0, kCuttingBoard, item}).status == InteractionStatus::PlacedForChopping &&
         kitchen.TryInteract({1, kCuttingBoard, kNoFoodItem}).status == InteractionStatus::Chopped &&
         kitchen.TryInteract({1, kCuttingBoard, kNoFoodItem}).heldItem == item,
@@ -427,14 +431,14 @@ void CheckContributionHandoff(FoodStations& kitchen) {
         plate->front().contributions.processing.size() == 2 &&
         plate->front().contributions.processing[0].playerIndex == 1 &&
         plate->front().contributions.processing[1].playerIndex == 1 &&
-        kitchen.GetPlatePlatingPlayer(plateId) == 0,
+        plate->front().contributions.platedBy == 0,
         "the supply, actual chop, steam starter and assembler keep separate ownership");
     Require(kitchen.TryInteract({1, 9, plateId}).status == InteractionStatus::PlatePlaced &&
         kitchen.TryInteract({1, 9, kNoFoodItem}).heldItem == plateId &&
-        kitchen.GetPlatePlatingPlayer(plateId) == 0,
+        kitchen.GetPlate(plateId)->front().contributions.platedBy == 0,
         "returning and taking the plate does not claim the assembly credit");
     Require(kitchen.TryInteract({1, kWasteBin, plateId}).status == InteractionStatus::Discarded &&
-        kitchen.GetPlatePlatingPlayer(plateId) == kNoContributor &&
+        !kitchen.GetPlate(plateId) &&
         !kitchen.ConsumeServedPlate(1, plateId),
         "discarded plate and contributions are no longer available for delivery");
 }

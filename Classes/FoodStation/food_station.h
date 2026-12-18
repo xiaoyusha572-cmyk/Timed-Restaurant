@@ -82,17 +82,14 @@ public:
     // 查询当前食材，物品被消耗或重置后返回的指针失效。
     const PlateIngredient* GetIngredient(ItemId id) const;
 
-    // 将餐盘交给 C 判定后，只有出餐成功才消耗该餐盘。
+    // C 从餐盘内每份食材读取加工和入盘归属，只有出餐成功才消耗餐盘。
     const Plate* GetPlate(ItemId id) const;
-    // 装盘按整道菜计一次，归最后一位成功放入食材的玩家。
-    int GetPlatePlatingPlayer(ItemId id) const;
     bool ConsumeServedPlate(unsigned playerIndex, ItemId id);
 
 private:
     struct Item {
         bool isPlate;
         Plate contents;
-        int platingPlayer;
     };
 
     struct Station {

@@ -131,7 +131,7 @@ ItemId FoodStations::CreateItem(bool isPlate, Plate contents) {
         throw std::overflow_error("Food item IDs exhausted");
     }
     const ItemId id = static_cast<ItemId>(nextItem_);
-    items_.emplace(id, Item{isPlate, std::move(contents), kNoContributor});
+    items_.emplace(id, Item{isPlate, std::move(contents)});
     ++nextItem_;
     return id;
 }
@@ -271,7 +271,7 @@ InteractionStatus FoodStations::UsePlating(Station& station, ItemId& hand, unsig
     } else {
         items_.at(station.item).contents.push_back(item.contents.front());
     }
-    items_.at(station.item).platingPlayer = static_cast<int>(player);
+    items_.at(station.item).contents.back().contributions.platedBy = static_cast<int>(player);
     items_.erase(hand);
     hand = kNoFoodItem;
     return InteractionStatus::Plated;
@@ -363,14 +363,6 @@ const PlateIngredient* FoodStations::GetIngredient(ItemId id) const {
 const Plate* FoodStations::GetPlate(ItemId id) const {
     const auto found = items_.find(id);
     return found != items_.end() && found->second.isPlate ? &found->second.contents : nullptr;
-}
-
-int FoodStations::GetPlatePlatingPlayer(ItemId id) const {
-    const auto found = items_.find(id);
-    if (found == items_.end() || !found->second.isPlate) {
-        return kNoContributor;
-    }
-    return found->second.platingPlayer;
 }
 
 bool FoodStations::ConsumeServedPlate(unsigned playerIndex, ItemId id) {
