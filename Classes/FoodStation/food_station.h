@@ -64,6 +64,7 @@ class FoodStations {
 public:
     bool AddStation(StationId id, StationKind kind,
                     Ingredient supplied = Ingredient::Meat);
+    bool AddMenuSupplyStation(StationId id);
 
     // A 负责地图坐标与碰撞校验。B 按有效局内时间发起移位。
     bool EnableRelocation(StationId id, double intervalSeconds);
@@ -83,12 +84,15 @@ public:
 
     // 将餐盘交给 C 判定后，只有出餐成功才消耗该餐盘。
     const Plate* GetPlate(ItemId id) const;
+    // 装盘按整道菜计一次，归最后一位成功放入食材的玩家。
+    int GetPlatePlatingPlayer(ItemId id) const;
     bool ConsumeServedPlate(unsigned playerIndex, ItemId id);
 
 private:
     struct Item {
         bool isPlate;
         Plate contents;
+        int platingPlayer;
     };
 
     struct Station {
@@ -99,12 +103,13 @@ private:
         double relocationInterval;
         double relocationRemaining;
         bool moving;
+        unsigned processingPlayer;
     };
 
     ItemId CreateItem(bool isPlate, Plate contents);
-    InteractionStatus UseCuttingBoard(Station& station, ItemId& hand);
-    InteractionStatus UseTimedStation(Station& station, ItemId& hand);
-    InteractionStatus UsePlating(Station& station, ItemId& hand);
+    InteractionStatus UseCuttingBoard(Station& station, ItemId& hand, unsigned player);
+    InteractionStatus UseTimedStation(Station& station, ItemId& hand, unsigned player);
+    InteractionStatus UsePlating(Station& station, ItemId& hand, unsigned player);
 
     std::unordered_map<StationId, Station> stations_;
     std::unordered_map<ItemId, Item> items_;

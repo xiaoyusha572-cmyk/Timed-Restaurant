@@ -2,18 +2,36 @@
 
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace kitchen {
 
-enum class Ingredient { Meat, Tomato, Lettuce };
+enum class Ingredient { Meat, Tomato, Lettuce, Ribs, Eggplant, Kabocha, CenturyEgg, Cucumber };
 enum class Step { Chop, Heat, Steam };
 enum class IngredientState { Raw, Prepared, Burned };
 
+constexpr int kNoContributor = -1;
+
+struct StepContribution {
+    Step step;
+    unsigned playerIndex;
+};
+
+struct IngredientContributions {
+    int suppliedBy = kNoContributor;
+    std::vector<StepContribution> processing;
+};
+
 struct PlateIngredient {
-    Ingredient ingredient;
-    IngredientState state;
+    PlateIngredient() = default;
+    PlateIngredient(Ingredient type, IngredientState condition, std::vector<Step> processing = {})
+        : ingredient(type), state(condition), steps(std::move(processing)) {}
+
+    Ingredient ingredient = Ingredient::Meat;
+    IngredientState state = IngredientState::Raw;
     std::vector<Step> steps; // 按实际加工的先后顺序记录。
+    IngredientContributions contributions;
 };
 
 using Plate = std::vector<PlateIngredient>;

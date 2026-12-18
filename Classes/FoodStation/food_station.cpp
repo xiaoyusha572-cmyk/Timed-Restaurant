@@ -35,6 +35,15 @@ const TimedProcess* TimedProcessFor(StationKind kind) {
     }
 }
 
+void RecordStep(PlateIngredient& ingredient, Step step, unsigned player) {
+    auto& processing = ingredient.contributions.processing;
+    // 两份记录都预留空间，成功后同步写入当前步骤与玩家。
+    ingredient.steps.reserve(ingredient.steps.size() + 1);
+    processing.reserve(processing.size() + 1);
+    ingredient.steps.push_back(step);
+    processing.push_back({step, player});
+}
+
 } // namespace
 
 bool InteractionResult::Accepted() const noexcept {
@@ -59,7 +68,24 @@ bool FoodStations::AddStation(StationId id, StationKind kind, Ingredient supplie
         return false;
     }
     return stations_.emplace(id, Station{kind, supplied, kNoFoodItem, 0.0,
-                                        0.0, 0.0, false}).second;
+                                        0.0, 0.0, false, 0}).second;
+}
+
+bool FoodStations::AddMenuSupplyStation(StationId id) {
+    struct Supply {
+        StationId id;
+        Ingredient ingredient;
+    };
+    constexpr Supply supplies[] = {
+        {1, Ingredient::Ribs}, {2, Ingredient::Eggplant}, {3, Ingredient::Kabocha},
+        {5, Ingredient::CenturyEgg}, {11, Ingredient::Cucumber}
+    };
+    for (const auto& supply : supplies) {
+        if (supply.id == id) {
+            return AddStation(id, StationKind::Supply, supply.ingredient);
+        }
+    }
+    return false;
 }
 
 bool FoodStations::EnableRelocation(StationId id, double intervalSeconds) {
@@ -105,7 +131,7 @@ ItemId FoodStations::CreateItem(bool isPlate, Plate contents) {
         throw std::overflow_error("Food item IDs exhausted");
     }
     const ItemId id = static_cast<ItemId>(nextItem_);
-    items_.emplace(id, Item{isPlate, std::move(contents)});
+    items_.emplace(id, Item{isPlate, std::move(contents), kNoContributor});
     ++nextItem_;
     return id;
 }
@@ -127,19 +153,22 @@ InteractionResult FoodStations::TryInteract(const InteractionRequest& request) {
         return {InteractionStatus::StationMoving, hand};
     }
     switch (station.kind) {
-    case StationKind::Supply:
+    case StationKind::Supply: {
         if (hand != kNoFoodItem) {
             return {InteractionStatus::HandOccupied, hand};
         }
-        hand = CreateItem(false, {{station.supplied, IngredientState::Raw, {}}});
+        Plate contents{{station.supplied, IngredientState::Raw, {}}};
+        contents.front().contributions.suppliedBy = static_cast<int>(request.playerIndex);
+        hand = CreateItem(false, std::move(contents));
         return {InteractionStatus::Supplied, hand};
+    }
     case StationKind::Stove:
     case StationKind::Steamer:
-        return {UseTimedStation(station, hand), hand};
+        return {UseTimedStation(station, hand, request.playerIndex), hand};
     case StationKind::Plating:
-        return {UsePlating(station, hand), hand};
+        return {UsePlating(station, hand, request.playerIndex), hand};
     case StationKind::CuttingBoard:
-        return {UseCuttingBoard(station, hand), hand};
+        return {UseCuttingBoard(station, hand, request.playerIndex), hand};
     case StationKind::WasteBin:
         if (hand == kNoFoodItem) {
             return {InteractionStatus::StationEmpty, hand};
@@ -151,7 +180,7 @@ InteractionResult FoodStations::TryInteract(const InteractionRequest& request) {
     return {InteractionStatus::InvalidItem, hand};
 }
 
-InteractionStatus FoodStations::UseCuttingBoard(Station& station, ItemId& hand) {
+InteractionStatus FoodStations::UseCuttingBoard(Station& station, ItemId& hand, unsigned player) {
     if (hand != kNoFoodItem) {
         if (station.item != kNoFoodItem) {
             return InteractionStatus::StationOccupied;
@@ -170,7 +199,7 @@ InteractionStatus FoodStations::UseCuttingBoard(Station& station, ItemId& hand) 
     auto& ingredient = items_.at(station.item).contents.front();
     if (ingredient.state == IngredientState::Raw) {
         // 第二次操作完成切配，留在砧板上的成品可以由任一玩家取走。
-        ingredient.steps.push_back(Step::Chop);
+        RecordStep(ingredient, Step::Chop, player);
         ingredient.state = IngredientState::Prepared;
         return InteractionStatus::Chopped;
     }
@@ -179,7 +208,7 @@ InteractionStatus FoodStations::UseCuttingBoard(Station& station, ItemId& hand) 
     return InteractionStatus::Taken;
 }
 
-InteractionStatus FoodStations::UseTimedStation(Station& station, ItemId& hand) {
+InteractionStatus FoodStations::UseTimedStation(Station& station, ItemId& hand, unsigned player) {
     const auto& process = *TimedProcessFor(station.kind);
     if (hand != kNoFoodItem) {
         if (station.item != kNoFoodItem) {
@@ -195,6 +224,7 @@ InteractionStatus FoodStations::UseTimedStation(Station& station, ItemId& hand) 
         }
         station.item = hand;
         station.elapsed = 0.0;
+        station.processingPlayer = player;
         hand = kNoFoodItem;
         return process.started;
     }
@@ -215,7 +245,7 @@ InteractionStatus FoodStations::UseTimedStation(Station& station, ItemId& hand) 
     return InteractionStatus::Taken;
 }
 
-InteractionStatus FoodStations::UsePlating(Station& station, ItemId& hand) {
+InteractionStatus FoodStations::UsePlating(Station& station, ItemId& hand, unsigned player) {
     if (hand == kNoFoodItem) {
         if (station.item == kNoFoodItem) {
             return InteractionStatus::StationEmpty;
@@ -241,6 +271,7 @@ InteractionStatus FoodStations::UsePlating(Station& station, ItemId& hand) {
     } else {
         items_.at(station.item).contents.push_back(item.contents.front());
     }
+    items_.at(station.item).platingPlayer = static_cast<int>(player);
     items_.erase(hand);
     hand = kNoFoodItem;
     return InteractionStatus::Plated;
@@ -261,7 +292,7 @@ void FoodStations::Advance(double effectiveSeconds) {
         auto& food = items_.at(station.item).contents.front();
         // 跨过两个阈值时，仍先记录完成加热，再标记烧焦。
         if (station.elapsed < process->readyAfter && next >= process->readyAfter) {
-            food.steps.push_back(process->step);
+            RecordStep(food, process->step, station.processingPlayer);
             food.state = IngredientState::Prepared;
         }
         if (process->stopAfter > process->readyAfter && next >= process->stopAfter) {
@@ -279,6 +310,7 @@ void FoodStations::Reset() {
         entry.second.elapsed = 0.0;
         entry.second.relocationRemaining = entry.second.relocationInterval;
         entry.second.moving = false;
+        entry.second.processingPlayer = 0;
     }
     // 保留递增编号，避免重开后把旧物品编号认成新物品。
 }
@@ -331,6 +363,14 @@ const PlateIngredient* FoodStations::GetIngredient(ItemId id) const {
 const Plate* FoodStations::GetPlate(ItemId id) const {
     const auto found = items_.find(id);
     return found != items_.end() && found->second.isPlate ? &found->second.contents : nullptr;
+}
+
+int FoodStations::GetPlatePlatingPlayer(ItemId id) const {
+    const auto found = items_.find(id);
+    if (found == items_.end() || !found->second.isPlate) {
+        return kNoContributor;
+    }
+    return found->second.platingPlayer;
 }
 
 bool FoodStations::ConsumeServedPlate(unsigned playerIndex, ItemId id) {
