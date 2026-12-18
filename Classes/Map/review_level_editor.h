@@ -17,6 +17,19 @@ class ReviewLevelEditor {
 
   const ReviewLayout& Layout() const { return layout_; }
 
+  // 蒸锅可以增删，垃圾桶只能移动。
+  bool ToggleSteamer(Cell cell) {
+    if (!Contains(cell)) return false;
+    char& tile = At(cell);
+    if (tile == '4') {
+      tile = '.';
+      return true;
+    }
+    if (tile != '.' || FindMarker(layout_, '4').x >= 0) return false;
+    tile = '4';
+    return true;
+  }
+
   bool SetWall(Cell cell, bool wall) {
     if (!Contains(cell)) return false;
     char& tile = At(cell);
@@ -55,14 +68,28 @@ class ReviewLevelEditor {
     for (auto& row : candidate) {
       if (!ReadLine(input, &row)) return false;
     }
-    if (!LoadReviewLayout(candidate)) return false;
     input >> std::ws;
     if (input.bad() || !input.eof()) return false;
+    if (FindMarker(candidate, '8').x < 0 && !AddMissingBin(candidate)) return false;
+    if (!LoadReviewLayout(candidate)) return false;
     layout_ = std::move(candidate);
     return true;
   }
 
  private:
+  // 旧存档里没有垃圾桶时，找一格不堵路的空地。读档不会改写原文件。
+  static bool AddMissingBin(ReviewLayout& rows) {
+    for (auto& row : rows) {
+      for (char& tile : row) {
+        if (tile != '.') continue;
+        tile = '8';
+        if (LoadReviewLayout(rows)) return true;
+        tile = '.';
+      }
+    }
+    return false;
+  }
+
   static bool ReadLine(std::istream& input, std::string* line) {
     if (!std::getline(input, *line)) return false;
     if (!line->empty() && line->back() == '\r') line->pop_back();

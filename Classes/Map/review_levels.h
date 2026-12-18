@@ -18,13 +18,6 @@ using ReviewLayout = std::array<std::string, kReviewHeight>;
 // Rows are written top-down. A/B are spawn cells and S is station 10.
 inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
   std::string stations = "123679S";
-  // Legacy layouts have no route or third-stage equipment.
-  for (const auto& row : rows) {
-    if (row.find_first_of("48T") != std::string::npos) {
-      stations += "48";
-      break;
-    }
-  }
   std::array<Cell, 2> spawns{};
   std::array<bool, 2> spawned{};
   std::vector<int> tiles;
@@ -43,6 +36,8 @@ inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
       } else if (symbol == '.' || symbol == '#' || symbol == 'T') {
         tiles.push_back(symbol == '#' ? -1 : 0);
       } else {
+        // 老地图可以没有蒸锅和垃圾桶。放了就和其他工位一样检查能不能走到。
+        if (symbol == '4' || symbol == '8') stations += symbol;
         if (stations.find(symbol) == std::string::npos) return nullptr;
         tiles.push_back(symbol == 'S' ? 10 : symbol - '0');
       }
@@ -94,10 +89,8 @@ inline std::unique_ptr<KitchenMap> LoadReviewLayout(const ReviewLayout& rows) {
   auto map = BuildLayout(rows);
   if (!map) return nullptr;
   const Cell target = FindMarker(rows, 'T');
-  if (!map->Contains(target)) {
-    if (FindMarker(rows, '4').x >= 0) return nullptr;
-    return map;
-  }
+  if (!map->Contains(target)) return map;
+  if (FindMarker(rows, '8').x < 0) return nullptr;
   // T is walkable. Validate both arrangements before accepting the draft.
   auto alternate = rows;
   const Cell stove = FindMarker(rows, '7');

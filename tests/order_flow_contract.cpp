@@ -1,8 +1,11 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <sstream>
 
+#include "Map/review_level_editor.h"
 #include "Map/review_levels.h"
+#include "Map/stove_route.h"
 #include "OrderFlow/kitchen_round.h"
 #include "Player/player_interaction.h"
 
@@ -123,6 +126,105 @@ struct KitchenTest {
   }
 };
 
+void CheckSteamOrders() {
+  OrderFlow flow;
+  Check(flow.Start(KitchenOrders(false)), "Load original kitchen");
+  flow.Advance(120);
+  for (const auto& order : flow.GetHud().orders)
+    Check(order.recipe.id != "steamed-tomato", "No steam orders without a steamer");
+
+  const Plate steamed{{Ingredient::Tomato, IngredientState::Prepared, {Step::Chop, Step::Steam}}};
+  const Plate roasted{{Ingredient::Tomato, IngredientState::Prepared, {Step::Chop, Step::Heat}}};
+  Check(flow.Start({60, 25, {{"steamed-tomato", 4}}, {}}), "Start steam-only order");
+  bool consumed = false;
+  auto consume = [&]() { consumed = true; return true; };
+  Check(flow.SubmitPlate(roasted, consume).status == DeliveryStatus::NoActiveOrder &&
+        !consumed, "Roast cannot fill a steam order");
+  Check(flow.SubmitPlate({{Ingredient::Tomato, IngredientState::Prepared, {Step::Steam}}},
+                         consume).status == DeliveryStatus::InvalidRecipe && !consumed,
+        "Steaming alone skips the cutting board");
+  flow.Advance(4);
+  Check(flow.SubmitPlate(steamed, consume).status == DeliveryStatus::OrderExpired &&
+        !consumed && flow.GetHud().score == 0, "Expired steam order leaves the plate intact");
+  Check(flow.Start(KitchenOrders(true)), "Start kitchen with steamer");
+  flow.Advance(99);
+  Check(flow.SubmitPlate(steamed).status == DeliveryStatus::OrderExpired, "Wait for the next order");
+  flow.Advance(1);
+  Check(flow.SubmitPlate(steamed).points == 25, "New steam order opens at 100 seconds");
+  Check(flow.Start(KitchenOrders(true), ScoringMode::Streak) &&
+        flow.SubmitPlate(roasted).bonus == 0 && flow.SubmitPlate(steamed).bonus == 5 &&
+        flow.GetHud().score == 55, "Roast and steam count as separate orders in one streak");
+}
+
+void CheckSteamer(const ReviewLevel& level) {
+  // 两张原图开局都有蒸锅和垃圾桶，不需要先在编辑器里放置。
+  ReviewLevelEditor editor(level);
+  const Cell bin = FindMarker(level.layout, '8');
+  const Cell steamer = FindMarker(level.layout, '4');
+  Check(bin.x >= 0 && steamer.x >= 0 && !editor.ToggleSteamer(bin) &&
+        !editor.SetWall(bin, true), "Protect the default waste bin");
+  std::stringstream saved;
+  Check(editor.Save(saved) && editor.ToggleSteamer(steamer) && editor.Build() &&
+        editor.Load(saved) && editor.Layout() == level.layout, "Reload default stations");
+  KitchenTest test;
+  test.map = editor.Build();
+  auto& round = test.round;
+  auto& stations = round.Stations();
+  Check(test.map && stations.AddStation(1, StationKind::Supply, Ingredient::Meat) &&
+        stations.AddStation(2, StationKind::Supply, Ingredient::Tomato) &&
+        stations.AddStation(6, StationKind::CuttingBoard) &&
+        stations.AddStation(4, StationKind::Steamer) && stations.AddStation(8, StationKind::WasteBin) &&
+        stations.AddStation(9, StationKind::Plating) && stations.AddStation(7, StationKind::Stove) &&
+        stations.EnableRelocation(7, 12) && round.Start(KitchenOrders(true), ScoringMode::Streak),
+        "Start a round with the steamer and moving stove");
+  const auto p1 = Player::One;
+  const auto p2 = Player::Two;
+  test.Chop(p1, 2);
+  test.Use(p1, 4, InteractionStatus::StartedSteaming);
+  round.Advance(2);
+  round.TogglePause();
+  StationSnapshot state{};
+  Check(round.Advance(20) == 0 && stations.ReadStation(4, state) && state.progress == 0.5 &&
+        !stations.BeginRelocation(7), "Pause freezes steaming and relocation");
+  round.TogglePause();
+  round.Advance(1);
+  Check(stations.TryInteract({1, 4, kNoFoodItem}).status == InteractionStatus::StillSteaming,
+        "Cannot take food at three seconds");
+  round.Advance(1);
+  test.Use(p2, 4, InteractionStatus::Taken);
+  test.PlateAndTake(p2);
+  auto plate = test.hands.HeldItem(p2);
+  Check(test.Serve(p2).points == 25 && !stations.GetPlate(plate) &&
+        test.Serve(p2).status == DeliveryStatus::PlateUnavailable && round.GetHud().score == 25,
+        "P2 serves P1's tomato once after four effective seconds");
+  // 第 9 秒放肉，第 12 秒炉子要换位置，等挡路的玩家走开再取。
+  auto rows = level.layout;
+  const Cell target = FindMarker(rows, 'T');
+  const PlayerPosition blocked{(target.x + 0.5f) * kTileSize, (target.y + 0.5f) * kTileSize};
+  const PlayerPosition clear{100, 100};
+  round.Advance(5);
+  test.Use(p2, 1, InteractionStatus::Supplied);
+  const auto meat = test.hands.HeldItem(p2);
+  test.Use(p2, 7, InteractionStatus::StartedHeating);
+  round.Advance(3);
+  Check(!UpdateStove(stations, *test.map, rows, {{blocked, clear}}) &&
+        UpdateStove(stations, *test.map, rows, {{clear, clear}}) &&
+        test.map->StationAt(target) == 7, "Stove retries at the actual route endpoint");
+  test.Use(p1, 7, InteractionStatus::Taken);
+  Check(test.hands.HeldItem(p1) == meat, "Another player collects the same meat");
+  test.PlateAndTake(p1);
+  const auto served = test.Serve(p1);
+  Check(served.points == 20 && served.bonus == 5 && round.GetHud().score == 50,
+        "Meat served after relocation continues the shared streak");
+  test.Use(p1, 2, InteractionStatus::Supplied);
+  test.Use(p1, 8, InteractionStatus::Discarded);
+  Check(test.hands.HeldItem(p1) == kEmptyHand && round.Restart() &&
+        stations.ReadStation(4, state) && state.processing == ProcessingStage::Idle &&
+        stations.ReadStation(7, state) && state.relocation == RelocationStage::Waiting &&
+        round.GetHud().score == 0,
+        "Discard food and reset steamer, relocation timer and score");
+}
+
 void CheckKitchenRound(const ReviewLevel& level, ScoringMode mode) {
   KitchenTest test;
   test.map = LoadReviewLevel(level.id);
@@ -197,9 +299,11 @@ void CheckKitchenRound(const ReviewLevel& level, ScoringMode mode) {
 int main() {
   CheckScheduledOrders();
   CheckStreaks();
+  CheckSteamOrders();
   for (const auto& level : ReviewLevels()) {
+    CheckSteamer(level);
     CheckKitchenRound(level, ScoringMode::Standard);
     CheckKitchenRound(level, ScoringMode::Streak);
-    std::cout << level.name << ": three dishes passed (75 standard, 90 with streak)\n";
+    std::cout << level.name << ": steam and relocation passed, original dishes 75/90\n";
   }
 }

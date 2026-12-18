@@ -45,6 +45,23 @@ int main(int argc, char** argv) {
   assert(!kitchen::LoadReviewLayout(invalid));
 
   const auto& levels = kitchen::ReviewLevels();
+  for (const auto& level : levels) {
+    auto old = level.layout;
+    for (auto& row : old) {
+      for (char& tile : row) {
+        if (tile == '8' || tile == '4' || tile == 'T') tile = '.';
+      }
+    }
+    std::stringstream legacy;
+    legacy << "KITCHEN_LAYOUT 1\n";
+    for (const auto& row : old) legacy << row << '\n';
+    kitchen::ReviewLevelEditor migrated(level);
+    assert(migrated.Load(legacy));
+    const auto bin = kitchen::FindMarker(migrated.Layout(), '8');
+    assert(bin.x >= 0 && migrated.Build()->StationAt(bin) == 8);
+    old[kitchen::kReviewHeight - 1 - bin.y][bin.x] = '8';
+    assert(old == migrated.Layout());
+  }
   kitchen::ReviewLevelEditor editor(levels[1]);
   assert(!editor.SetWall({1, 3}, true));
   assert(!editor.MoveMarker({1, 3}, {5, 3}));

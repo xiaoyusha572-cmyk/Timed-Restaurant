@@ -125,8 +125,10 @@ void DrawKitchenEdges(cocos2d::Node* board, const KitchenMap& map) {
   }
 }
 
+constexpr int kSteamerStation = 4;
 constexpr int kChopStation = 6;
 constexpr int kStoveStation = 7;
+constexpr int kWasteStation = 8;
 constexpr int kServeStation = 10;
 
 std::string SecondsText(double seconds) {
@@ -167,7 +169,13 @@ std::string HeldName(const FoodStations& stations, int id) {
   std::string name = "肉";
   if (food->ingredient == Ingredient::Tomato) name = "番茄";
   if (food->ingredient == Ingredient::Lettuce) name = "生菜";
-  if (!food->steps.empty()) name += food->steps.back() == Step::Chop ? "（已切）" : "（已熟）";
+  for (auto step : food->steps) {
+    switch (step) {
+      case Step::Chop: name += "·已切"; break;
+      case Step::Heat: name += "·已烤"; break;
+      case Step::Steam: name += "·已蒸"; break;
+    }
+  }
   return name + tag;
 }
 
@@ -234,23 +242,17 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     else director->replaceScene(CreateLevelMenu());
   };
   if (show_motion) {
-    // 开局有三道菜，随后按局内时间加单。暂停时出单时间也停住。
-    const RoundConfig config{
-        150.0, 75,
-        {{"grilled-meat", 70.0}, {"roasted-tomato", 95.0},
-         {"garden-salad", 100.0}},
-        {{35.0, {"grilled-meat", 65.0}},
-         {55.0, {"roasted-tomato", 75.0}},
-         {75.0, {"garden-salad", 70.0}}}};
-    if (!probe->round.Start(config, ScoringMode::Streak)) return;
-
     const ReviewLevel& selected = level ? *level : ReviewLevels().front();
     std::shared_ptr<KitchenMap> map = LoadReviewLayout(selected.layout);
     if (!map) {
       label->setString("关卡加载失败");
       return;
     }
+    const bool has_steamer = FindMarker(selected.layout, '4').x >= 0;
+    if (!probe->round.Start(KitchenOrders(has_steamer), ScoringMode::Streak)) return;
     auto& stations = probe->round.Stations();
+    if (has_steamer) stations.AddStation(kSteamerStation, StationKind::Steamer);
+    stations.AddStation(kWasteStation, StationKind::WasteBin);
     stations.AddStation(1, StationKind::Supply, Ingredient::Meat);
     stations.AddStation(2, StationKind::Supply, Ingredient::Tomato);
     stations.AddStation(3, StationKind::Supply, Ingredient::Lettuce);
@@ -259,8 +261,6 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     stations.AddStation(9, StationKind::Plating);
     auto rows = std::make_shared<ReviewLayout>(selected.layout);
     if (FindMarker(*rows, 'T').x >= 0) {
-      stations.AddStation(4, StationKind::Steamer);
-      stations.AddStation(8, StationKind::WasteBin);
       stations.EnableRelocation(kStoveStation, 12.0);
     }
     auto* board = cocos2d::Node::create();
@@ -304,11 +304,14 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     auto* header = screen::Text(scene, " ", 21, 898, 684, screen::kPaper, 1);
     auto* left_orders = screen::Text(scene, " ", 17, 48, 659, screen::kPaper, 0);
     auto* right_orders = screen::Text(scene, " ", 17, 340, 659, screen::kPaper, 0);
-    screen::Text(scene, "烤肉  加热     /     烤番茄  先切再加热     /     沙拉  番茄和生菜分别切好后装入同一盘",
-                 16, 480, 570, screen::kMint);
+    std::string guide = "烤肉  加热 3 秒    /    烤番茄  先切再烤";
+    if (has_steamer) guide += "    /    蒸番茄  先切再蒸 4 秒";
+    guide += "    /    沙拉  番茄和生菜切好后装入同一盘";
+    screen::Text(scene, guide, 16, 480, 570, screen::kMint);
     auto* stove_status = screen::Text(scene, " ", 16, 48, 100, screen::kGold, 0);
-    screen::Text(scene, trial ? "P  暂停或继续       R  重开       Esc  返回编辑"
-                              : "P  暂停或继续       R  重开       Esc  返回选关",
+    auto* steam_status = screen::Text(scene, " ", 16, 292, 100, screen::kGold, 0);
+    screen::Text(scene, trial ? "P  暂停或继续     R  重新开始游戏     Esc  返回编辑"
+                              : "P  暂停或继续     R  重新开始游戏     Esc  返回选关",
                  15, 912, 100, screen::kMint, 1);
     auto* streak = screen::Text(scene, " ", 17, 450, 684, screen::kGold);
     auto* served = screen::Text(scene, " ", 16, 900, 625, screen::kMint, 1);
@@ -320,7 +323,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     auto* title = screen::Text(panel, " ", 34, 480, 449, screen::kInk);
     auto* points = screen::Text(panel, " ", 21, 480, 391, screen::kInk);
     auto* details = screen::Text(panel, " ", 17, 480, 345, screen::kInk);
-    refresh_round = [probe, header, left_orders, right_orders, stove_status,
+    refresh_round = [probe, header, left_orders, right_orders, stove_status, steam_status,
                      streak, served, panel, title, points, details]() {
       const auto hud = probe->round.GetHud();
       SetText(header, "剩余 " + SecondsText(hud.remainingSeconds) +
@@ -360,6 +363,16 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
         SetText(details, totals + "    最高连续 " + std::to_string(hud.bestStreak) + " 单");
       }
 
+      StationSnapshot steam{};
+      if (probe->round.Stations().ReadStation(kSteamerStation, steam)) {
+        if (steam.processing == ProcessingStage::Steaming) {
+          SetText(steam_status, "蒸制中 " +
+              std::to_string(static_cast<int>(steam.progress * 100.0)) + "%");
+        } else {
+          SetText(steam_status, steam.processing == ProcessingStage::Ready
+              ? "已蒸好，可以取出" : "蒸锅空闲");
+        }
+      }
       StationSnapshot stove{};
       if (!probe->round.Stations().ReadStation(kStoveStation, stove)) return;
       switch (stove.processing) {
@@ -385,7 +398,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       place_players();
     };
 
-    screen::Button(panel, "重开  R", 360, 269, 206, screen::kGold,
+    screen::Button(panel, "重新开始游戏  R", 360, 269, 206, screen::kGold,
                    [restart_round, refresh_round, display]() {
       restart_round();
       refresh_round();
@@ -420,17 +433,23 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
           case InteractionStatus::Chopped:
             feedback = "切好了，可以取走";
             break;
-          case InteractionStatus::StartedSteaming:
-            feedback = "蒸制中，4 秒后取出";
-            break;
-          case InteractionStatus::StillSteaming:
-            feedback = "还在蒸制";
-            break;
           case InteractionStatus::StartedHeating:
             feedback = "加热 3 秒熟，6 秒烧焦";
             break;
           case InteractionStatus::StillHeating:
             feedback = "还在加热";
+            break;
+          case InteractionStatus::StartedSteaming:
+            feedback = "开始蒸制，4 秒后取出";
+            break;
+          case InteractionStatus::StillSteaming:
+            feedback = "还没蒸好";
+            break;
+          case InteractionStatus::StationMoving:
+            feedback = "工位移动中，稍后再试";
+            break;
+          case InteractionStatus::InvalidItem:
+            feedback = "这件物品不能在这里加工";
             break;
           case InteractionStatus::StationEmpty:
             feedback = "工位为空";
@@ -439,7 +458,8 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
             feedback = "工位已占用";
             break;
           case InteractionStatus::Discarded:
-            feedback = request.station_id == 8 ? "已丢弃" : "已清理烧焦的食材";
+            feedback = request.station_id == kWasteStation
+                ? "已丢弃手里的物品" : "已清理烧焦的食材";
             break;
           case InteractionStatus::Taken:
           case InteractionStatus::Supplied:
