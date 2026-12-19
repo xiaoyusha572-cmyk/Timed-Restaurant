@@ -40,14 +40,14 @@ bool WriteLayout(const ReviewLevelEditor& editor, const std::string& path) {
 #endif
 }
 
-enum class Tool { Move, Wall, Erase, Steamer };
+enum class Tool { Move, Wall, Erase, Steamer, Supply };
 enum class Pending { None, Back, Load, Reset };
 
 class EditorUI {
  public:
   EditorUI(Scene* scene, const ReviewLevel& level)
       : base_(level), editor_(level),
-        path_(FileUtils::getInstance()->getWritablePath() + "kitchen-" +
+        path_(FileUtils::getInstance()->getWritablePath() + "kitchen-menu-review-" +
               level.id + ".layout") {
     board_ = Node::create();
     board_->setPosition(48, 138);
@@ -55,7 +55,7 @@ class EditorUI {
     Text(scene, std::string("编辑厨房  /  ") + LevelTitle(level), 26, 48, 668,
          kPaper, 0);
     status_ = Text(scene, " ", 17, 480, 104, kPaper);
-    validation_ = Text(scene, " ", 16, 912, 603, kMint, 1);
+    validation_ = Text(scene, " ", 14, 912, 603, kMint, 1);
     tool_line_ = DrawNode::create();
     scene->addChild(tool_line_);
     Select(Tool::Move);
@@ -72,6 +72,8 @@ class EditorUI {
     if (tool == Tool::Move) Hint("点选工位或出生点，再点一个空格放下");
     if (tool == Tool::Wall) Hint("点击空地放置墙体");
     if (tool == Tool::Erase) Hint("点击墙体恢复为空地");
+    if (tool == Tool::Supply)
+      Hint("旧图补料 · 点击空格，依次补上缺少的皮蛋、黄瓜");
     if (tool == Tool::Steamer)
       Hint("点空格放置蒸锅，点击已有蒸锅可撤掉");
   }
@@ -87,15 +89,24 @@ class EditorUI {
       const char tile = editor_.Layout()[kReviewHeight - 1 - cell.y][cell.x];
       if (tile != '.' && tile != '#') {
         source_ = cell;
-        Hint("已选中，点击空地移动，也可以点选其他工位");
+        Hint("勾表示可通行，叉表示会阻断通路。可临时调整，修复后再保存");
       } else if (source_.x < 0) {
         Hint("请先选中工位或出生点");
       } else if (editor_.MoveMarker(source_, cell)) {
         source_ = {-1, -1};
-        Hint("已移动。可继续选择工位或出生点");
+        Hint(editor_.Build() ? "已移动，可继续编辑"
+                             : "该位置会阻断通路，移开工位或擦墙后才能保存");
       } else {
         Hint("目标格需要是空地");
       }
+    } else if (tool_ == Tool::Supply) {
+      const char missing = FindMarker(editor_.Layout(), '5').x < 0 ? '5' : 'C';
+      if (FindMarker(editor_.Layout(), missing).x >= 0)
+        Hint("五种原料已齐，可用移动工具调整位置");
+      else if (editor_.AddSupply(cell, missing))
+        Hint(missing == '5' ? "已补上皮蛋" : "已补上黄瓜");
+      else
+        Hint("请选择空地");
     } else if (tool_ == Tool::Steamer) {
       if (!editor_.ToggleSteamer(cell)) {
         Hint("请选择空格。已有的工位请用移动工具调整");
@@ -130,6 +141,11 @@ class EditorUI {
   void Load() {
     if (!Confirm(Pending::Load)) return;
     std::ifstream input(FileName(path_).c_str(), std::ios::binary);
+    if (!input) {
+      const auto legacy = FileUtils::getInstance()->getWritablePath() +
+                          "kitchen-" + base_.id + ".layout";
+      input.open(FileName(legacy).c_str(), std::ios::binary);
+    }
     if (!input) {
       Hint("找不到本关存档，请先保存");
       return;
@@ -182,7 +198,7 @@ class EditorUI {
 
   void Redraw() {
     board_->removeAllChildren();
-    DrawLayout(board_, editor_.Layout(), kCellSize, true);
+    DrawLayout(board_, editor_.Layout(), kCellSize, true, std::string(base_.id) == "corridors");
     if (source_.x >= 0) {
       auto* outline = DrawNode::create();
       const Vec2 origin(source_.x * kCellSize, source_.y * kCellSize);
@@ -190,6 +206,23 @@ class EditorUI {
         outline->drawRect(origin + Vec2(inset, inset),
                           origin + Vec2(kCellSize - inset, kCellSize - inset),
                           Color4F(0.83f, 0.23f, 0.1f, 1));
+      }
+      for (int y = 0; y < kReviewHeight; ++y) {
+        for (int x = 0; x < kReviewWidth; ++x) {
+          if (editor_.Layout()[kReviewHeight - 1 - y][x] != '.') continue;
+          auto candidate = editor_;
+          const bool valid = candidate.MoveMarker(source_, {x, y}) && candidate.Build();
+          const Vec2 c((x + 0.5f) * kCellSize, (y + 0.5f) * kCellSize);
+          const Color4F color = valid ? Color4F(0.05f, 0.5f, 0.35f, 0.85f)
+                                      : Color4F(0.92f, 0.17f, 0.1f, 1);
+          if (valid) {
+            outline->drawSegment(c + Vec2(-6, 0), c + Vec2(-2, -4), 2, color);
+            outline->drawSegment(c + Vec2(-2, -4), c + Vec2(6, 5), 2, color);
+          } else {
+            outline->drawSegment(c - Vec2(5, 5), c + Vec2(5, 5), 2, color);
+            outline->drawSegment(c - Vec2(5, -5), c + Vec2(5, -5), 2, color);
+          }
+        }
       }
       board_->addChild(outline, 2);
     }
@@ -224,6 +257,8 @@ cocos2d::Scene* CreateLevelEditor(const ReviewLevel& level) {
   Button(scene, "放墙", 246, 609, 124, kPaper, [editor]() { editor->Select(Tool::Wall); });
   Button(scene, "擦墙", 382, 609, 124, kPaper, [editor]() { editor->Select(Tool::Erase); });
   Button(scene, "蒸锅", 518, 609, 124, kPaper, [editor]() { editor->Select(Tool::Steamer); });
+  Button(scene, "补料", 654, 609, 124, kPaper,
+         [editor]() { editor->Select(Tool::Supply); });
   Button(scene, "恢复初始", 125, 49, 154, kPaper, [editor]() { editor->Reset(); });
   Button(scene, "读取存档", 459, 49, 142, kPaper, [editor]() { editor->Load(); });
   Button(scene, "保存地图", 615, 49, 142, kMint, [editor]() { editor->Save(); });

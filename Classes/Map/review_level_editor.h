@@ -30,6 +30,14 @@ class ReviewLevelEditor {
     return true;
   }
 
+  // Add only missing supplies to legacy drafts, never overwrite a tile.
+  bool AddSupply(Cell cell, char marker) {
+    if ((marker != 'C' && marker != '5') || !Contains(cell) ||
+        At(cell) != '.' || FindMarker(layout_, marker).x >= 0) return false;
+    At(cell) = marker;
+    return true;
+  }
+
   bool SetWall(Cell cell, bool wall) {
     if (!Contains(cell)) return false;
     char& tile = At(cell);

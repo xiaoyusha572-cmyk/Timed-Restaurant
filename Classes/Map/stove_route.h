@@ -10,6 +10,26 @@
 
 namespace kitchen {
 
+constexpr double kStoveInterval = 12.0;
+
+// Display only. FoodStations owns permission to move and the retry state.
+class StoveCue {
+ public:
+  enum class State { Hidden, Soon, Blocked };
+  State Advance(double effective, bool moved, RelocationStage stage) {
+    if (moved || stage == RelocationStage::Fixed) {
+      remaining_ = kStoveInterval;
+      return State::Hidden;
+    }
+    remaining_ = std::max(0.0, remaining_ - effective);
+    if (stage == RelocationStage::Due) return State::Blocked;
+    return remaining_ <= 2.0 ? State::Soon : State::Hidden;
+  }
+
+ private:
+  double remaining_ = kStoveInterval;
+};
+
 // The layout owns both endpoints. Only swap them after the map accepts a move.
 inline bool UpdateStove(FoodStations& food, KitchenMap& map, ReviewLayout& rows,
                         const std::array<PlayerPosition, 2>& players) {

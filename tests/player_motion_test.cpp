@@ -8,6 +8,17 @@
 int main() {
   using namespace kitchen;
   const PlayerPosition start{100, 100}, low{20, 20}, high{460, 300};
+  DualInput switching;
+  switching.Set(Player::One, Action::Right, true);
+  switching.Set(Player::Two, Action::Up, true);
+  switching.Set(Player::One, Action::Interact, true);
+  switching.Set(Player::Two, Action::Interact, true);
+  switching.ClearPlayer(Player::Two);
+  assert(switching.Movement(Player::One).x == 1);
+  assert(switching.Movement(Player::Two).y == 0);
+  assert(switching.TakeRequests() == std::vector<Player>{Player::One});
+  switching.Clear();
+  assert(switching.Movement(Player::One).x == 0);
   DualInput input;
   input.Set(Player::One, Action::Right, true);
   input.Set(Player::Two, Action::Up, true);
@@ -68,4 +79,26 @@ int main() {
   assert(corner);
   assert((InteractionCell(*corner, {90, 80}, Facing::Left) == Cell{2, 1}));
   assert((InteractionCell(*corner, {90, 91}, Facing::Left) == Cell{2, 2}));
+
+  auto floor = KitchenMap::Create(6, 6, std::vector<int>(36),
+                                  {{{0, 0}, {5, 5}}});
+  assert(floor);
+  const std::array<PlayerPosition, 2> initial{{{60, 100}, {180, 100}}};
+  const std::array<Direction, 2> inward{{{1, 0}, {-1, 0}}};
+  auto pair = MovePair(*floor, initial, inward, 2);
+  assert(pair[0].x == 109 && pair[1].x == 131);
+  for (int i = 0; i < 120; ++i)
+    pair = MovePair(*floor, pair, inward, 1.0f / 60);
+  assert(pair[0].x == 109 && pair[1].x == 131);
+  pair = MovePair(*floor, pair, {{{1, 0}, {0, 0}}}, 1);
+  assert(pair[0].x == 109 && pair[1].x == 131);
+  pair = MovePair(*floor, pair, {{{1, 0}, {1, 0}}}, 0.5f);
+  assert(pair[0].x == 149 && pair[1].x == 171);
+  pair = MovePair(*floor, {{{100, 180}, {100, 60}}},
+                  {{{0, -1}, {0, 1}}}, 2);
+  assert(pair[0].y == 131 && pair[1].y == 109);
+  pair = MovePair(*floor, {{{60, 100}, {180, 122}}}, inward, 1);
+  assert(pair[0].x == 140 && pair[1].x == 100);
+  pair = MovePair(*floor, {{{60, 100}, {180, 121}}}, inward, 1);
+  assert(pair[1].x - pair[0].x == 22);
 }

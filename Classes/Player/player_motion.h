@@ -2,6 +2,7 @@
 #define TIMED_RESTAURANT_CLASSES_PLAYER_PLAYER_MOTION_H_
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -74,6 +75,50 @@ inline PlayerPosition MoveOnMap(const KitchenMap& map, PlayerPosition from,
   to.x = SweepAxis(map, true, from.x, to.x, from.y);
   to.y = SweepAxis(map, false, from.y, to.y, to.x);
   return to;
+}
+
+// Resolve both players from the same snapshot. Only inward movement is
+// limited, so a stationary chef cannot be pushed and either chef can retreat.
+inline void LimitApproach(float a, float b, float across, float& next_a,
+                          float& next_b) {
+  constexpr float kSpacing = 2 * kFootRadius + 2;  // Include the badge rim.
+  if (std::abs(across) >= kSpacing) return;
+  if (a > b) {
+    LimitApproach(b, a, across, next_b, next_a);
+    return;
+  }
+  if (next_b - next_a >= kSpacing) return;
+  if (next_a <= a) {
+    next_b = next_a + kSpacing;
+  } else if (next_b >= b) {
+    next_a = next_b - kSpacing;
+  } else {
+    const float share = (next_a - a) / ((next_a - a) + (b - next_b));
+    next_a = a + (b - a - kSpacing) * share;
+    next_b = next_a + kSpacing;
+  }
+}
+
+// Match the map sweep order so a long frame cannot swap the two players.
+inline std::array<PlayerPosition, 2> MovePair(
+    const KitchenMap& map, const std::array<PlayerPosition, 2>& from,
+    const std::array<Direction, 2>& directions, float seconds) {
+  auto next = from;
+  for (unsigned i = 0; i < next.size(); ++i) {
+    next[i] = AdvancePlayer(from[i], directions[i], seconds,
+                            {kFootRadius, kFootRadius},
+                            {float(map.Width() * kTileSize - kFootRadius),
+                             float(map.Height() * kTileSize - kFootRadius)});
+    next[i].x = SweepAxis(map, true, from[i].x, next[i].x, from[i].y);
+  }
+  LimitApproach(from[0].x, from[1].x, from[0].y - from[1].y,
+                next[0].x, next[1].x);
+  for (unsigned i = 0; i < next.size(); ++i) {
+    next[i].y = SweepAxis(map, false, from[i].y, next[i].y, next[i].x);
+  }
+  LimitApproach(from[0].y, from[1].y, next[0].x - next[1].x,
+                next[0].y, next[1].y);
+  return next;
 }
 
 inline std::vector<Cell> PlayerFootprint(PlayerPosition position) {

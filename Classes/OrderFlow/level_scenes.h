@@ -8,6 +8,7 @@
 #include "cocos2d.h"
 
 namespace kitchen {
+constexpr char kToggleFullscreen[] = "kitchen.toggleFullscreen";
 
 cocos2d::Scene* CreateLevelMenu();
 cocos2d::Scene* CreateKitchenScene(const ReviewLevel& level, bool trial = false);
@@ -20,6 +21,7 @@ extern const cocos2d::Color3B kGold;
 extern const cocos2d::Color3B kMint;
 
 cocos2d::Scene* Background();
+const char* SupplyTitle(char marker);
 cocos2d::Label* Text(cocos2d::Node* parent, const std::string& value, float size,
                      float x, float y, const cocos2d::Color3B& color,
                      float anchor_x = 0.5f);
@@ -30,7 +32,7 @@ cocos2d::MenuItem* Button(cocos2d::Node* parent, const std::string& title,
                          const cocos2d::Color3B& fill,
                          const std::function<void()>& activate);
 void DrawLayout(cocos2d::Node* board, const ReviewLayout& layout, float tile,
-                bool show_spawns);
+                bool show_spawns, bool night);
 const char* LevelTitle(const ReviewLevel& level);
 }  // namespace screen
 }  // namespace kitchen

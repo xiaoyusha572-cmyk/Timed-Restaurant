@@ -27,7 +27,12 @@ int main() {
     assert(food.AddStation(7, StationKind::Stove));
     assert(food.AddStation(1, StationKind::Supply, Ingredient::Meat));
     assert(food.EnableRelocation(7, 12));
+    StoveCue cue;
+    using State = StoveCue::State;
     food.Advance(9);
+    assert(cue.Advance(9, false, RelocationStage::Waiting) == State::Hidden);
+    assert(cue.Advance(1, false, RelocationStage::Waiting) == State::Soon);
+    assert(cue.Advance(0, false, RelocationStage::Waiting) == State::Soon);
     const auto meat = food.TryInteract({0, 1, kNoFoodItem});
     assert(meat.Accepted());
     assert(food.TryInteract({0, 7, meat.heldItem}).Accepted());
@@ -36,8 +41,13 @@ int main() {
     const PlayerPosition clear{100, 100};
     assert(!UpdateStove(food, *map, rows, {{edge, clear}}));
     assert(!UpdateStove(food, *map, rows, {{clear, edge}}));
+    StationSnapshot snapshot{};
+    assert(food.ReadStation(7, snapshot));
+    assert(cue.Advance(2, false, snapshot.relocation) == State::Blocked);
     assert(map->StationAt(start) == 7 && map->Walkable(end));
     assert(UpdateStove(food, *map, rows, {{clear, clear}}));
+    assert(food.ReadStation(7, snapshot));
+    assert(cue.Advance(0, true, snapshot.relocation) == State::Hidden);
     assert(map->StationAt(end) == 7 && map->Walkable(start));
     const auto taken = food.TryInteract({1, 7, kNoFoodItem});
     assert(taken.Accepted() && taken.heldItem == meat.heldItem);

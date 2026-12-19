@@ -25,6 +25,9 @@
 #include "AppDelegate.h"
 #include "HelloWorldScene.h"
 #include "Player/InputProbe.h"
+#if CC_TARGET_PLATFORM == CC_PLATFORM_MAC
+#include "Player/mac_game_keys.h"
+#endif
 #include "OrderFlow/level_scenes.h"
 #include <algorithm>
 #include <cstdlib>
@@ -61,11 +64,19 @@ void FitKitchenWindow(GLViewImpl* view, const Size& design) {
     const int usableWidth = w - left - right;
     const int usableHeight = h - top - bottom;
     if (usableWidth <= 0 || usableHeight <= 0) return;
-    const float scale = 0.94f * (std::min)(usableWidth / design.width,
+    float scale = 0.94f * (std::min)(usableWidth / design.width,
                                           usableHeight / design.height);
+#if CC_TARGET_PLATFORM == CC_PLATFORM_MAC
+    // Avoid a second resize before the macOS view has its design resolution.
+    scale = (std::min)(1.0f, scale);
+#endif
     const int width = static_cast<int>(design.width * scale);
     const int height = static_cast<int>(design.height * scale);
-    view->setFrameSize(static_cast<float>(width), static_cast<float>(height));
+    int currentWidth, currentHeight;
+    glfwGetWindowSize(window, &currentWidth, &currentHeight);
+    if (width != currentWidth || height != currentHeight) {
+        view->setFrameSize(static_cast<float>(width), static_cast<float>(height));
+    }
     glfwSetWindowPos(window, x + left + (usableWidth - width) / 2,
                      y + top + (usableHeight - height) / 2);
 }
@@ -73,9 +84,20 @@ void FitKitchenWindow(GLViewImpl* view, const Size& design) {
 // 切换场景后 F11 也能用。退出全屏时恢复原来的大小、位置和最大化状态。
 void BindFullscreen(GLViewImpl* view) {
     auto* keys = EventListenerKeyboard::create();
+
+    auto* events = Director::getInstance()->getEventDispatcher();
+    keys->onKeyReleased = [events](EventKeyboard::KeyCode key, Event*) {
+        if (key == EventKeyboard::KeyCode::KEY_F11)
+            events->dispatchCustomEvent(kitchen::kToggleFullscreen);
+    };
+#if CC_TARGET_PLATFORM == CC_PLATFORM_MAC
+    events->addCustomEventListener(kitchen::kToggleFullscreen, [](EventCustom*) {
+        kitchen::ToggleKitchenFullscreen();
+    });
+#else
     WindowPlacement saved;
-    keys->onKeyReleased = [view, saved](EventKeyboard::KeyCode key, Event*) mutable {
-        if (key != EventKeyboard::KeyCode::KEY_F11) return;
+    events->addCustomEventListener(kitchen::kToggleFullscreen,
+                                   [view, saved](EventCustom*) mutable {
         auto* window = view->getWindow();
         // 切换时系统会连续报告几个临时尺寸，只让引擎处理最后一次。
         auto resize = glfwSetWindowSizeCallback(window, nullptr);
@@ -96,8 +118,9 @@ void BindFullscreen(GLViewImpl* view) {
         int width, height;
         glfwGetWindowSize(window, &width, &height);
         if (resize) resize(window, width, height);
-    };
-    Director::getInstance()->getEventDispatcher()->addEventListenerWithFixedPriority(keys, -1);
+    });
+#endif
+    events->addEventListenerWithFixedPriority(keys, -1);
 }
 }  // namespace
 #endif

@@ -6,6 +6,7 @@
 #include "cocos2d.h"
 
 namespace kitchen {
+void ToggleKitchenFullscreen();
 void InstallGameKeys(
     cocos2d::Scene* scene,
     std::function<void(cocos2d::EventKeyboard::KeyCode, bool)> handle,

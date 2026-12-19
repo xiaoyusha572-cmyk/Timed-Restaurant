@@ -15,7 +15,18 @@ constexpr int kReviewWidth = 12;
 constexpr int kReviewHeight = 6;
 using ReviewLayout = std::array<std::string, kReviewHeight>;
 
-// Rows are written top-down. A/B are spawn cells and S is station 10.
+// A/B are player spawns. Multi-digit station IDs occupy one cell too.
+inline int LayoutStationId(char marker) {
+  if (marker == 'S') return 10;
+  if (marker == 'C') return 11;
+  return marker >= '1' && marker <= '9' ? marker - '0' : 0;
+}
+
+inline bool IsSupplyMarker(char marker) {
+  return marker == '1' || marker == '2' || marker == '3' ||
+         marker == '5' || marker == 'C';
+}
+
 inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
   std::string stations = "123679S";
   std::array<Cell, 2> spawns{};
@@ -37,9 +48,9 @@ inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
         tiles.push_back(symbol == '#' ? -1 : 0);
       } else {
         // 老地图可以没有蒸锅和垃圾桶。放了就和其他工位一样检查能不能走到。
-        if (symbol == '4' || symbol == '8') stations += symbol;
+        if (symbol == '4' || symbol == '8' || symbol == '5' || symbol == 'C') stations += symbol;
         if (stations.find(symbol) == std::string::npos) return nullptr;
-        tiles.push_back(symbol == 'S' ? 10 : symbol - '0');
+        tiles.push_back(LayoutStationId(symbol));
       }
     }
   }
@@ -51,7 +62,7 @@ inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
   // Every station needs a reachable orthogonal approach from each spawn.
   for (Cell spawn : spawns) {
     std::array<bool, kReviewWidth * kReviewHeight> visited{};
-    std::array<bool, 11> reachable{};
+    std::array<bool, 12> reachable{};
     std::vector<Cell> frontier{spawn};
     visited[spawn.y * kReviewWidth + spawn.x] = true;
     constexpr Cell kOffsets[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -70,7 +81,7 @@ inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
       }
     }
     for (char symbol : stations) {
-      if (!reachable[symbol == 'S' ? 10 : symbol - '0']) return nullptr;
+      if (!reachable[LayoutStationId(symbol)]) return nullptr;
     }
   }
   return map;
@@ -111,12 +122,12 @@ inline const std::array<ReviewLevel, 2>& ReviewLevels() {
   static const std::array<ReviewLevel, 2> levels{{
       {"island",
        "Central Island",
-       {{"..3..4..9.S.", "............", ".6..####....", "....####..7.",
-         "..A......B..", ".2..8..T.1.."}}},
+       {{"5.3..4..9.S.", "............", ".6..####....", "....####..7.",
+         "..A......B..", ".2.C8..T.1.."}}},
       {"corridors",
        "Offset Passage",
-       {{"2.3..#.4.9.S", ".....#......", ".6...#....7.", "..A.....B...",
-         ".....#......", "..8..#..1.T."}}},
+       {{"2.3.5#.4.9.S", ".....#......", ".6...#....7.", "..A.....B...",
+         ".....#......", "C.8..#..1.T."}}},
   }};
   return levels;
 }

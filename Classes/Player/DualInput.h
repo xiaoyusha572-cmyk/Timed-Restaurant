@@ -1,5 +1,6 @@
 #ifndef TIMED_RESTAURANT_CLASSES_PLAYER_DUALINPUT_H_
 #define TIMED_RESTAURANT_CLASSES_PLAYER_DUALINPUT_H_
+#include <algorithm>
 #include <array>
 #include <vector>
 
@@ -33,6 +34,11 @@ class DualInput {
     std::vector<Player> result;
     result.swap(requests_);
     return result;
+  }
+  void ClearPlayer(Player player) {
+    keys_.at(static_cast<unsigned>(player)) = {};
+    requests_.erase(std::remove(requests_.begin(), requests_.end(), player),
+                    requests_.end());
   }
   void Clear() {
     keys_ = {};

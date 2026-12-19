@@ -45,6 +45,57 @@ Class GameInputViewClass(Class base) {
 }
 }  // namespace
 
+// Use the existing window on the same Space. AppKit's native full-screen
+// transition stretches a snapshot before Cocos applies its 4:3 viewport.
+void ToggleKitchenFullscreen() {
+  auto* view = static_cast<cocos2d::GLViewImpl*>(
+      cocos2d::Director::getInstance()->getOpenGLView());
+  NSWindow* window = (NSWindow*)view->getCocoaWindow();
+  if (!window || !window.visible || window.miniaturized || !window.screen) return;
+  if (window.styleMask & NSWindowStyleMaskFullScreen) {
+    [window toggleFullScreen:nil];
+    return;
+  }
+  static bool pending = false;
+  if (pending) return;
+  pending = true;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    static bool expanded = false;
+    static NSRect originalFrame;
+    static NSWindowStyleMask originalStyle;
+    static NSApplicationPresentationOptions originalOptions;
+    GLFWwindow* handle = view->getWindow();
+    auto resize = glfwSetWindowSizeCallback(handle, nullptr);
+    auto pixels = glfwSetFramebufferSizeCallback(handle, nullptr);
+    NSView* content = window.contentView;
+    [window disableScreenUpdatesUntilFlush];
+    if (!expanded) {
+      originalFrame = window.frame;
+      originalStyle = window.styleMask;
+      originalOptions = NSApp.presentationOptions;
+      const NSRect screen = window.screen.frame;
+      NSApp.presentationOptions = NSApplicationPresentationAutoHideDock |
+                                  NSApplicationPresentationAutoHideMenuBar;
+      window.styleMask = NSWindowStyleMaskBorderless;
+      [window setFrame:screen display:NO animate:NO];
+    } else {
+      NSApp.presentationOptions = originalOptions;
+      window.styleMask = originalStyle;
+      [window setFrame:originalFrame display:NO animate:NO];
+    }
+    expanded = !expanded;
+    [window makeKeyAndOrderFront:nil];
+    [window makeFirstResponder:content];
+    glfwSetFramebufferSizeCallback(handle, pixels);
+    glfwSetWindowSizeCallback(handle, resize);
+    int width, height;
+    glfwGetWindowSize(handle, &width, &height);
+    if (resize) resize(handle, width, height);
+    [window displayIfNeeded];
+    pending = false;
+  });
+}
+
 void InstallGameKeys(cocos2d::Scene* scene,
                      std::function<void(Key, bool)> handle,
                      std::function<void()> clear) {
