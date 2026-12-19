@@ -119,7 +119,7 @@ const char* LevelTitle(const ReviewLevel& level) {
 
 // 地图缩略图和游戏共用同一份布局。文件从上往下写，场景坐标从下往上数。
 void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
-                bool show_spawns, bool night) {
+                bool show_spawns, bool night, bool station_icons) {
   const bool mini = tile < 40;
   const float w = tile * kReviewWidth, h = tile * kReviewHeight;
   if (!Art(board, "atelier/floors.png", {w/2, h/2}, {w, h}, 1, 2, night))
@@ -177,6 +177,16 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
         if (symbol == 'T')
           Text(board, mini ? "移" : "备用炉位", mini ? 12 : 14, c.x, c.y,
                night ? kPaper : kInk);
+        continue;
+      }
+      // Live stations own their icons. Keep A's signs in menus and at the
+      // serving point, which has no FoodStations renderer.
+      if (station_icons && symbol != 'S') {
+        const float left_edge = x*tile + 3, bottom_edge = y*tile + 3;
+        Panel(board, left_edge, bottom_edge, tile-6, tile-6, Color3B(142, 83, 60));
+        Panel(board, left_edge+2, bottom_edge+3, tile-10, tile-11,
+              IsSupplyMarker(symbol) ? Color3B(210,226,173) : Color3B(255,219,164));
+        Text(board, TileTitle(symbol), id == 3 ? 13 : 15, c.x, c.y-tile*0.31f, kInk);
         continue;
       }
       const float side = tile * 0.95f;

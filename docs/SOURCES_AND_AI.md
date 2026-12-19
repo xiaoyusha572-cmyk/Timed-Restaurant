@@ -77,3 +77,5 @@ Codex 辅助审查及修改的文件、设计取舍、对照数据与人工复�
 持物与工位挂点（AI 辅助）。Player/chef_pose.h 计算棋盘局部坐标，kitchen_view.h/.cpp 由场景节点管理生命期，InputProbe.cpp 在交互、复位及地图重绘时同步。tests/chef_pose_test.cpp 检查四向偏移和边界格心。仅供定位的黄点由环境变量 KITCHEN_ANCHOR_PREVIEW 开启。
 
 A 视觉审查版基于 776b392。AI 参与角色矢量绘制、场景素材生成、选关及编辑器、交互提示、Mac 退出排查与回归验证。模块、原稿、分工和限制见 docs/A_ART_REVIEW.md。
+
+A+B 联调。AI 协助整合 d7f4fba 和 cc62cbc，处理 InputProbe.cpp、level_scenes.cpp 的显示冲突与 Mac 按键映射，核对移炉前后挂点。验收范围见 A_ART_REVIEW.md。

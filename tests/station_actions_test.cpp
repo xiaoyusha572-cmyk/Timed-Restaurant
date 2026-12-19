@@ -12,19 +12,22 @@ int main() {
     PlayerHands hands;
     const auto one = Player::One;
     const auto two = Player::Two;
+    StationActionFeedback event;
     auto use = [&](Player player, char marker) {
       const Cell target = FindMarker(level.layout, marker);
       const bool top = target.y == kReviewHeight - 1;
       const Cell cell{target.x, target.y + (top ? -1 : 1)};
       assert(map->Walkable(cell));
       return InteractAt(round, hands, player, *map, cell,
-                        top ? Facing::Up : Facing::Down);
+                        top ? Facing::Up : Facing::Down, &event);
     };
     const auto& stations = round.Stations();
     assert(ActionHint(stations, 0, 0).empty());
     assert(ActionHint(stations, 11, 0) == "取黄瓜");
     assert(ActionHint(stations, 10, 0) == "请先拿盘");
     assert(use(one, 'C') == "已取走");
+    assert(event.station == 11 && event.accepted &&
+           event.status == InteractionStatus::Supplied);
     assert(use(two, '5') == "已取走");
     const auto cucumber = hands.HeldItem(one);
     const auto egg = hands.HeldItem(two);
@@ -33,18 +36,23 @@ int main() {
     assert(ActionHint(stations, 6, 0) == "切配");
     assert(ActionHint(stations, 6, egg) == "工位已占用");
     assert(use(two, '6') == "工位已占用");
+    assert(event.station == 6 && !event.accepted &&
+           event.status == InteractionStatus::StationOccupied);
     assert(hands.HeldItem(two) == egg && hands.HeldItem(one) == kEmptyHand);
     assert(use(two, '8') == "已丢弃手里的物品");
     assert(use(two, '6') == "切好了，可以取走");
+    assert(event.station == 6 && event.accepted && event.status == InteractionStatus::Chopped);
     assert(use(two, '6') == "已取走");
     assert(hands.HeldItem(two) == cucumber);
     assert(use(two, 'S') == "请先拿到餐盘");
     assert(hands.HeldItem(two) == cucumber);
     assert(use(two, '9') == "已装盘");
+    assert(event.station == 9 && event.accepted && event.status == InteractionStatus::Plated);
     assert(use(one, '9') == "已取走");
     const int plate = hands.HeldItem(one);
     assert(plate && round.Stations().GetPlate(plate));
     assert(use(one, 'S') == "做法不符，餐盘已保留");
+    assert(event.station == 10 && !event.accepted);
     assert(hands.HeldItem(one) == plate && round.Stations().GetPlate(plate));
     assert(round.Restart());
     hands.Reset();

@@ -82,9 +82,24 @@ void CheckBurnAndReset(FoodStations& kitchen, OrderFlow& orders) {
     Require(blocked.status == InteractionStatus::StationOccupied &&
         blocked.heldItem == second.heldItem,
         "occupied stove rejection preserves the player's held ingredient");
-    kitchen.Advance(orders.Advance(6.0));
     StationSnapshot stove{};
-    Require(kitchen.ReadStation(7, stove) && stove.processing == ProcessingStage::Burned,
+    kitchen.Advance(orders.Advance(3.0));
+    Require(kitchen.ReadStation(7, stove) && stove.processing == ProcessingStage::Ready &&
+        !stove.burnWarning, "the oven is ready at three seconds and the warning is off");
+    kitchen.Advance(orders.Advance(1.0));
+    Require(kitchen.ReadStation(7, stove) && !stove.burnWarning,
+        "the warning stays off before five seconds");
+    Require(orders.Pause(), "pause before the warning threshold");
+    kitchen.Advance(orders.Advance(2.0));
+    Require(kitchen.ReadStation(7, stove) && !stove.burnWarning,
+        "paused time does not trigger the burn warning");
+    Require(orders.Resume(), "resume at the same cooking time");
+    kitchen.Advance(orders.Advance(1.0));
+    Require(kitchen.ReadStation(7, stove) && stove.processing == ProcessingStage::Ready &&
+        stove.burnWarning, "at five seconds the food is still ready, with a warning");
+    kitchen.Advance(orders.Advance(1.0));
+    Require(kitchen.ReadStation(7, stove) && stove.processing == ProcessingStage::Burned &&
+        !stove.burnWarning,
         "a burned ingredient is still visible on the stove before cleanup");
     Require(kitchen.TryInteract({0, 7, kNoFoodItem}).status == InteractionStatus::Discarded,
         "six seconds burns the food and the next empty-hand action discards it");
