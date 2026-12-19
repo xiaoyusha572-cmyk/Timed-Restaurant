@@ -6,20 +6,21 @@
 
 namespace kitchen {
 
-// 每道菜按食材和加工顺序来认，蒸过的番茄和烤过的番茄分开算。
+// id 同时作为成品图资源键。minimumSeconds 给收尾阶段预留加工、行走和装盘时间。
 const std::vector<Recipe>& Recipes() {
     static const std::vector<Recipe> recipes = {
-        {"grilled-meat", "烤肉", {{Ingredient::Meat, {Step::Heat}}}, 20},
-        {"garden-salad", "蔬菜沙拉", {
-            {Ingredient::Tomato, {Step::Chop}},
-            {Ingredient::Lettuce, {Step::Chop}}
-        }, 30},
-        {"roasted-tomato", "烤番茄", {
-            {Ingredient::Tomato, {Step::Chop, Step::Heat}}
-        }, 25},
-        {"steamed-tomato", "蒸番茄", {
-            {Ingredient::Tomato, {Step::Chop, Step::Steam}}
-        }, 25}
+        {"honey-ribs", "蜜汁烤排骨", {
+            {Ingredient::Ribs, {Step::Heat}, {14}}}, 20, 16},
+        {"garlic-eggplant", "蒜蓉烤茄子", {
+            {Ingredient::Eggplant, {Step::Chop, Step::Heat}, {8, 11}}}, 25, 20},
+        {"steamed-kabocha", "清蒸贝贝南瓜", {
+            {Ingredient::Kabocha, {Step::Chop, Step::Steam}, {8, 11}}}, 25, 22},
+        {"eggplant-ribs", "蒜香茄子蒸排骨", {
+            {Ingredient::Eggplant, {Step::Chop, Step::Steam}, {8, 11}},
+            {Ingredient::Ribs, {Step::Steam}, {11}}}, 40, 40},
+        {"century-cucumber", "皮蛋拌黄瓜", {
+            {Ingredient::CenturyEgg, {Step::Chop}, {10}},
+            {Ingredient::Cucumber, {Step::Chop}, {10}}}, 30, 25}
     };
     return recipes;
 }
@@ -40,11 +41,26 @@ const char* IngredientName(Ingredient ingredient) {
 
 const char* StepName(Step step) {
     switch (step) {
-    case Step::Chop: return "Chop";
-    case Step::Heat: return "Heat";
-    case Step::Steam: return "Steam";
+    case Step::Chop: return "切";
+    case Step::Heat: return "烤";
+    case Step::Steam: return "蒸";
     }
     return "Unknown step";
+}
+
+std::string CookingSteps(const IngredientRequirement& part) {
+    std::string text = IngredientName(part.ingredient);
+    for (auto step : part.steps) {
+        text += " → ";
+        text += StepName(step);
+        if (step == Step::Heat) text += " 3 秒";
+        if (step == Step::Steam) text += " 4 秒";
+    }
+    return text;
+}
+
+const char* PlatingHint(const Recipe& recipe) {
+    return recipe.ingredients.size() > 1 ? "组合装盘，出餐" : "装盘 → 出餐";
 }
 
 const Recipe* FindRecipe(const std::string& id) {
@@ -56,6 +72,7 @@ const Recipe* FindRecipe(const std::string& id) {
 
 namespace {
 
+constexpr std::size_t kMaxOrders = 4;
 constexpr double kStreakWindowSeconds = 20.0;
 
 bool IsPositiveDuration(double seconds) {
@@ -103,7 +120,8 @@ const Recipe* RecognizeRecipe(const Plate& plate) {
 
 // 开局前检查设置和整局的订单，全部有效才开始新的一局。
 bool OrderFlow::Start(const RoundConfig& config, ScoringMode mode) {
-    if (!IsPositiveDuration(config.timeLimit) || config.targetScore < 0) {
+    if (!IsPositiveDuration(config.timeLimit) || config.targetScore < 0 ||
+        config.orders.size() > kMaxOrders) {
         return false;
     }
 
@@ -115,7 +133,7 @@ bool OrderFlow::Start(const RoundConfig& config, ScoringMode mode) {
             return false;
         }
         initialOrders.push_back({initialOrders.size() + 1, recipe, seed.timeLimit,
-                                 OrderStatus::Active});
+                                 OrderStatus::Active, seed.timeLimit});
     }
 
     double previousOpen = 0.0;
@@ -137,6 +155,7 @@ bool OrderFlow::Start(const RoundConfig& config, ScoringMode mode) {
     elapsedSeconds_ = 0.0;
     nextScheduledOrder_ = 0;
     score_ = 0;
+    playerPoints_ = {};
     lastDelivery_ = {DeliveryStatus::None, 0, 0, 0};
     scoringMode_ = mode;
     ClearStreak();
@@ -180,52 +199,65 @@ double OrderFlow::Advance(double elapsedSeconds) {
     // 如果这一帧跨过结束时间，只计算到本局结束为止。
     const double appliedSeconds =
         std::min(elapsedSeconds, config_.timeLimit - elapsedSeconds_);
-    elapsedSeconds_ = std::min(config_.timeLimit, elapsedSeconds_ + appliedSeconds);
-    const bool roundFinished = elapsedSeconds_ == config_.timeLimit;
-    // 连单也只看游戏实际走过的时间。暂停多久都不会扣掉奖励时间。
-    if (streak_ > 0) {
-        streakSeconds_ -= appliedSeconds;
-        if (streakSeconds_ <= 0 || roundFinished) ClearStreak();
-    }
-    for (auto& order : orders_) {
-        if (order.status == OrderStatus::Active) {
-            AgeOrder(order, appliedSeconds, roundFinished);
+    const double end = std::min(config_.timeLimit, elapsedSeconds_ + appliedSeconds);
+    // 跨过多个事件的长帧按时间顺序处理，空位出现时才启动延后的订单。
+    while (elapsedSeconds_ < end) {
+        double next = end;
+        if (nextScheduledOrder_ < config_.scheduledOrders.size()) {
+            const double due = config_.scheduledOrders[nextScheduledOrder_].opensAtSeconds;
+            if (due > elapsedSeconds_) next = std::min(next, due);
         }
-    }
-
-    while (nextScheduledOrder_ < config_.scheduledOrders.size()) {
-        const auto& scheduled = config_.scheduledOrders[nextScheduledOrder_];
-        if (scheduled.opensAtSeconds > elapsedSeconds_) {
-            break;
+        for (const auto& order : orders_) {
+            if (order.status == OrderStatus::Active)
+                next = std::min(next, elapsedSeconds_ + order.remainingSeconds);
         }
-        Order order{orders_.size() + 1, FindRecipe(scheduled.order.recipeId),
-                    scheduled.order.timeLimit, OrderStatus::Active};
-        // 帧间跨过生成时刻时，新订单只扣掉生成后经过的时间。
-        AgeOrder(order, elapsedSeconds_ - scheduled.opensAtSeconds, roundFinished);
-        orders_.push_back(order);
-        ++nextScheduledOrder_;
-    }
-
-    if (roundFinished) {
-        status_ = RoundStatus::Finished;
+        const double delta = next - elapsedSeconds_;
+        elapsedSeconds_ = next;
+        streakSeconds_ -= delta;
+        if (streakSeconds_ < 1e-9) ClearStreak();
+        for (auto& order : orders_) {
+            if (order.status != OrderStatus::Active) continue;
+            order.remainingSeconds -= delta;
+            if (order.remainingSeconds < 1e-9 || next + order.remainingSeconds == next) {
+                order.remainingSeconds = 0;
+                order.status = OrderStatus::Expired;
+                ClearStreak();
+            } else if (next == config_.timeLimit) {
+                order.status = OrderStatus::Closed;
+            }
+        }
+        if (next == config_.timeLimit) {
+            ClearStreak();
+            status_ = RoundStatus::Finished;
+        } else {
+            OpenDueOrders();
+        }
     }
     return appliedSeconds;
 }
 
-void OrderFlow::AgeOrder(Order& order, double seconds, bool roundFinished) {
-    order.remainingSeconds = std::max(0.0, order.remainingSeconds - seconds);
-    // 订单时间先用完算超时，关卡先结束就关闭订单。
-    if (order.remainingSeconds == 0.0) {
-        order.status = OrderStatus::Expired;
-        ClearStreak();
-    } else if (roundFinished) {
-        order.status = OrderStatus::Closed;
+std::size_t OrderFlow::ActiveCount() const {
+    return std::count_if(orders_.begin(), orders_.end(),
+        [](const Order& order) { return order.status == OrderStatus::Active; });
+}
+
+void OrderFlow::OpenDueOrders() {
+    while (nextScheduledOrder_ < config_.scheduledOrders.size()) {
+        const auto& entry = config_.scheduledOrders[nextScheduledOrder_];
+        if (entry.opensAtSeconds > elapsedSeconds_ || ActiveCount() >= kMaxOrders) return;
+        ++nextScheduledOrder_;
+        const double left = config_.timeLimit - elapsedSeconds_;
+        const Recipe* recipe = FindRecipe(entry.order.recipeId);
+        // 短时自定义订单保留配置的期限，延期后不发已经来不及完成的菜。
+        if (left < std::min(recipe->minimumSeconds, entry.order.timeLimit)) continue;
+        AddOrder(entry.order);
     }
 }
 
 // 局中新增的订单，从加入时开始单独倒计时。
 OrderId OrderFlow::AddOrder(const OrderSeed& seed) {
-    if (status_ != RoundStatus::Running || !IsPositiveDuration(seed.timeLimit)) {
+    if (status_ != RoundStatus::Running || ActiveCount() >= kMaxOrders ||
+        !IsPositiveDuration(seed.timeLimit)) {
         return 0;
     }
     const auto* recipe = FindRecipe(seed.recipeId);
@@ -233,7 +265,7 @@ OrderId OrderFlow::AddOrder(const OrderSeed& seed) {
         return 0;
     }
     const OrderId id = orders_.size() + 1;
-    orders_.push_back({id, recipe, seed.timeLimit, OrderStatus::Active});
+    orders_.push_back({id, recipe, seed.timeLimit, OrderStatus::Active, seed.timeLimit});
     return id;
 }
 
@@ -242,7 +274,8 @@ DeliveryResult OrderFlow::SubmitPlate(const Plate& plate) {
     return SubmitPlate(plate, [] { return true; });
 }
 
-DeliveryResult OrderFlow::SubmitPlate(const Plate& plate, const std::function<bool()>& consume) {
+DeliveryResult OrderFlow::SubmitPlate(const Plate& plate, const std::function<bool()>& consume,
+                                      unsigned server) {
     if (status_ != RoundStatus::Running) {
         return RecordDelivery(DeliveryStatus::RoundInactive);
     }
@@ -276,6 +309,28 @@ DeliveryResult OrderFlow::SubmitPlate(const Plate& plate, const std::function<bo
         return RecordDelivery(expired ? DeliveryStatus::OrderExpired
                                       : DeliveryStatus::NoActiveOrder);
     }
+    // 收盘会销毁 plate，必须在回调前把每一份贡献复制到局部变量。
+    PlayerPoints credit{};
+    if (server >= credit.size()) return RecordDelivery(DeliveryStatus::PlateUnavailable);
+    credit[server] = kServingPoints;
+    for (const auto& item : plate) {
+        const auto& log = item.contributions;
+        const auto part = std::find_if(recipe->ingredients.begin(), recipe->ingredients.end(),
+            [&](const IngredientRequirement& req) { return MatchesIngredient(item, req); });
+        if (log.platedBy < 0 || static_cast<unsigned>(log.platedBy) >= credit.size() ||
+            log.processing.size() != item.steps.size() ||
+            part->stepPoints.size() != item.steps.size()) {
+            return RecordDelivery(DeliveryStatus::InvalidRecipe);
+        }
+        credit[log.platedBy] += kPlatingPoints;
+        for (std::size_t i = 0; i < log.processing.size(); ++i) {
+            const auto& action = log.processing[i];
+            if (action.step != item.steps[i] || action.playerIndex >= credit.size())
+                return RecordDelivery(DeliveryStatus::InvalidRecipe);
+            credit[action.playerIndex] += part->stepPoints[i];
+        }
+    }
+    if (credit[0] + credit[1] != recipe->points) return RecordDelivery(DeliveryStatus::InvalidRecipe);
     if (!consume || !consume()) {
         return RecordDelivery(DeliveryStatus::PlateUnavailable);
     }
@@ -291,7 +346,10 @@ DeliveryResult OrderFlow::SubmitPlate(const Plate& plate, const std::function<bo
         bonusTotal_ += bonus;
     }
     score_ += recipe->points + bonus;
-    return RecordDelivery(DeliveryStatus::Served, matchingOrder->id, recipe->points, bonus);
+    for (unsigned i = 0; i < credit.size(); ++i) playerPoints_[i] += credit[i];
+    lastDelivery_ = {DeliveryStatus::Served, matchingOrder->id, recipe->points, bonus, credit};
+    OpenDueOrders();
+    return lastDelivery_;
 }
 
 // 把界面要显示的时间、分数、订单和出餐提示放在一起。
@@ -299,10 +357,10 @@ HudSnapshot OrderFlow::GetHud() const {
     const bool targetReached = status_ != RoundStatus::Ready && score_ >= config_.targetScore;
     HudSnapshot snapshot{status_, config_.timeLimit - elapsedSeconds_, score_, config_.targetScore,
                          targetReached, {}, lastDelivery_, streak_, bestStreak_,
-                         streakSeconds_, bonusTotal_};
+                         streakSeconds_, bonusTotal_, playerPoints_};
     snapshot.orders.reserve(orders_.size());
     for (const auto& order : orders_) {
-        snapshot.orders.push_back({order.id, *order.recipe, order.remainingSeconds, order.status});
+        snapshot.orders.push_back({order.id, *order.recipe, order.remainingSeconds, order.status, order.timeLimit});
     }
     return snapshot;
 }
@@ -318,7 +376,7 @@ DeliveryResult OrderFlow::RecordDelivery(DeliveryStatus status, OrderId id, int 
 
 } // namespace kitchen
 
-// 本地控制台演示，开一局并模拟交一盘烤肉。
+// 本地控制台演示，开一局并模拟交一盘烤排骨。
 #if defined(TIMED_RESTAURANT_STAGE1_DEMO)
 #include <iostream>
 
@@ -327,7 +385,7 @@ int main() {
 
     OrderFlow flow;
     if (!flow.Start({60.0, 20, {
-        {"grilled-meat", 12.0}, {"garden-salad", 20.0}, {"roasted-tomato", 25.0}
+        {"honey-ribs", 12.0}, {"century-cucumber", 20.0}, {"garlic-eggplant", 25.0}
     }})) {
         return 1;
     }
@@ -349,8 +407,10 @@ int main() {
     }
 
     // 接入游戏后，这盘菜的数据由 B 的出餐工位传进来。
-    const auto delivery = flow.SubmitPlate({{Ingredient::Meat, IngredientState::Prepared,
-                                             {Step::Heat}}});
+    Plate plate{{Ingredient::Ribs, IngredientState::Prepared, {Step::Heat}}};
+    plate.front().contributions.processing.push_back({Step::Heat, 0});
+    plate.front().contributions.platedBy = 0;
+    const auto delivery = flow.SubmitPlate(plate);
     if (delivery.status != DeliveryStatus::Served) {
         return 1;
     }

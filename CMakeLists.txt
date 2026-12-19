@@ -61,6 +61,7 @@ list(APPEND GAME_SOURCE
      Classes/Player/InputProbe.cpp
      Classes/Player/kitchen_view.cpp
      Classes/Player/station_actions.cpp
+     Classes/OrderFlow/round_hud.cpp
      Classes/OrderFlow/level_scenes.cpp
      Classes/OrderFlow/level_editor_scene.cpp
      Classes/HelloWorldScene.cpp
@@ -73,6 +74,7 @@ list(APPEND GAME_HEADER
      Classes/Player/station_actions.h
      Classes/HelloWorldScene.h
      Classes/OrderFlow/kitchen_round.h
+     Classes/OrderFlow/round_hud.h
      Classes/OrderFlow/level_scenes.h
      Classes/OrderFlow/order_flow.h
      )

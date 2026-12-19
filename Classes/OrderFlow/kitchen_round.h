@@ -2,22 +2,54 @@
 #define TIMED_RESTAURANT_CLASSES_ORDER_FLOW_KITCHEN_ROUND_H_
 
 #include "FoodStation/food_station.h"
+#include "Map/review_levels.h"
 #include "OrderFlow/order_flow.h"
 
 namespace kitchen {
 
-inline RoundConfig KitchenOrders(bool has_steamer) {
-  RoundConfig config{
-      150.0, 75,
-      {{"grilled-meat", 70.0}, {"roasted-tomato", 95.0},
-       {"garden-salad", 100.0}},
-      {{35.0, {"grilled-meat", 65.0}},
-       {55.0, {"roasted-tomato", 75.0}},
-       {75.0, {"garden-salad", 70.0}}}};
-  // 旧存档里没有蒸锅，别给玩家发做不了的订单。
-  if (has_steamer) {
-    config.orders.push_back({"steamed-tomato", 85.0});
-    config.scheduledOrders.push_back({100.0, {"steamed-tomato", 50.0}});
+inline bool CanCook(const ReviewLayout& rows, const Recipe& recipe) {
+  auto has = [&](char tile) { return FindMarker(rows, tile).x >= 0; };
+  if (!has('9') || !has('S')) return false;
+  for (const auto& part : recipe.ingredients) {
+    char source;
+    switch (part.ingredient) {
+      case Ingredient::Ribs: source = '1'; break;
+      case Ingredient::Eggplant: source = '2'; break;
+      case Ingredient::Kabocha: source = '3'; break;
+      case Ingredient::CenturyEgg: source = '5'; break;
+      case Ingredient::Cucumber: source = 'C'; break;
+      default: return false;
+    }
+    if (!has(source)) return false;
+    for (Step step : part.steps) {
+      if (!has(step == Step::Chop ? '6' : step == Step::Heat ? '7' : '4')) return false;
+    }
+  }
+  return true;
+}
+
+inline RoundConfig KitchenOrders(const ReviewLevel& level) {
+  RoundConfig config{150.0, 75, {}, {}};
+  const bool night = std::string(level.id) == "corridors";
+  auto offer = [&](double at, const char* id, double seconds) {
+    const auto* recipe = FindRecipe(id);
+    if (!recipe || !CanCook(level.layout, *recipe)) return;
+    if (at == 0) config.orders.push_back({id, seconds});
+    else config.scheduledOrders.push_back({at, {id, seconds}});
+  };
+  // 两道蒸菜的时段错开，双蒸菜至少保留两轮蒸制和往返时间。
+  // 通道先交两份双食材菜时，给首张烤排骨留出跨区取送时间。
+  offer(0, "honey-ribs", night ? 85 : 65);
+  offer(0, night ? "century-cucumber" : "garlic-eggplant", 70);
+  offer(0, night ? "eggplant-ribs" : "steamed-kabocha", night ? 85 : 70);
+  offer(20, night ? "garlic-eggplant" : "century-cucumber", night ? 85 : 65);
+  offer(40, "honey-ribs", night ? 78 : 55);
+  offer(night ? 86 : 72, night ? "steamed-kabocha" : "eggplant-ribs", night ? 60 : 75);
+  offer(90, night ? "century-cucumber" : "garlic-eggplant", 55);
+  offer(115, "honey-ribs", 35);
+  if (config.orders.empty() && !config.scheduledOrders.empty()) {
+    config.orders.push_back(config.scheduledOrders.front().order);
+    config.scheduledOrders.erase(config.scheduledOrders.begin());
   }
   return config;
 }
@@ -48,7 +80,7 @@ class KitchenRound {
     // 先核对菜和订单，匹配成功才由 B 收走该玩家手里的餐盘。
     return flow_.SubmitPlate(*plate, [this, player_index, item_id]() {
       return stations_.ConsumeServedPlate(player_index, item_id);
-    });
+    }, player_index);
   }
 
   void TogglePause() {

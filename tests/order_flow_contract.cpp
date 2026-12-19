@@ -20,8 +20,8 @@ void Check(bool condition, const char* message) {
 
 void CheckScheduledOrders() {
   OrderFlow flow;
-  Check(flow.Start({20, 30, {{"grilled-meat", 1}},
-                    {{2, {"garden-salad", 2}}, {4, {"roasted-tomato", 5}}}}),
+  Check(flow.Start({20, 30, {{"honey-ribs", 1}},
+                    {{2, {"century-cucumber", 2}}, {4, {"garlic-eggplant", 5}}}}),
         "Start scheduled orders");
   flow.Advance(6);
   const auto hud = flow.GetHud();
@@ -38,8 +38,10 @@ void CheckScheduledOrders() {
 
 void CheckStreaks() {
   OrderFlow flow;
-  const Plate meat{{Ingredient::Meat, IngredientState::Prepared, {Step::Heat}}};
-  const RoundConfig config{90, 75, std::vector<OrderSeed>(6, {"grilled-meat", 85}), {}};
+  Plate meat{{Ingredient::Ribs, IngredientState::Prepared, {Step::Heat}}};
+  meat[0].contributions.processing.push_back({Step::Heat, 0});
+  meat[0].contributions.platedBy = 0;
+  const RoundConfig config{90, 75, std::vector<OrderSeed>(4, {"honey-ribs", 85}), {}};
   Check(flow.Start(config, ScoringMode::Streak), "Start a shared streak round");
   Check(flow.SubmitPlate(meat).bonus == 0, "First plate earns base points");
   flow.Advance(19);
@@ -53,7 +55,10 @@ void CheckStreaks() {
   Check(flow.SubmitPlate(meat).bonus == 5 && flow.SubmitPlate(meat).bonus == 10 &&
             flow.GetHud().score == 75 && flow.GetHud().targetReached,
         "Three orders reach the target including the streak bonus");
+  Check(flow.GetHud().playerPoints == PlayerPoints{{60, 0}} && flow.GetHud().bonusTotal == 15,
+        "Three plates of ribs give the team 75, not the cook");
   Check(flow.SubmitPlate(meat).bonus == 10, "Streak bonus caps at ten");
+  flow.AddOrder({"honey-ribs", 45});
   flow.Advance(20);
   Check(flow.SubmitPlate(meat).bonus == 0, "Exactly twenty seconds ends a streak");
   flow.SubmitPlate({});
@@ -62,7 +67,7 @@ void CheckStreaks() {
   Check(flow.Restart() && flow.GetHud().bonusTotal == 0 && flow.GetHud().bestStreak == 0,
         "Restart clears all bonuses");
   flow.SubmitPlate(meat);
-  flow.AddOrder({"garden-salad", 1});
+  flow.AddOrder({"century-cucumber", 1});
   flow.Advance(1);
   Check(flow.GetHud().streak == 0 && flow.SubmitPlate(meat).bonus == 0 &&
             flow.SubmitPlate(meat).bonus == 5, "Expiry breaks streak after restart");
@@ -126,34 +131,176 @@ struct KitchenTest {
   }
 };
 
-void CheckSteamOrders() {
+void CheckOrders() {
+  Check(RoundStars(74) == 0 && RoundStars(75) == 1 && RoundStars(104) == 1 &&
+        RoundStars(105) == 2 && RoundStars(129) == 2 && RoundStars(130) == 3,
+        "Star thresholds include the exact boundary");
   OrderFlow flow;
-  Check(flow.Start(KitchenOrders(false)), "Load original kitchen");
-  flow.Advance(120);
-  for (const auto& order : flow.GetHud().orders)
-    Check(order.recipe.id != "steamed-tomato", "No steam orders without a steamer");
+  for (auto level : ReviewLevels()) {
+    auto config = KitchenOrders(level);
+    Check(config.timeLimit == 150 && config.targetScore == 75, "Round settings");
+    Check(flow.Start(config), "Start official level");
+    if (std::string(level.id) == "corridors") {
+      flow.Advance(68);
+      const auto active = flow.GetHud();
+      Check(active.orders.front().status == OrderStatus::Active &&
+            active.orders.front().recipe.id == "honey-ribs" &&
+            active.orders.front().remainingSeconds >= 10,
+            "First rib order remains after steaming and slicing both pairs");
+      Check(flow.Restart(), "Restart after timing check");
+    }
+    flow.Advance(149);
+    auto hud = flow.GetHud();
+    for (const auto& recipe : Recipes()) {
+      bool seen = false;
+      for (const auto& order : hud.orders) if (order.recipe.id == recipe.id) seen = true;
+      Check(seen, "Both official schedules cover every dish even with no deliveries");
+    }
+    for (auto& row : level.layout)
+      for (auto& tile : row) if (tile == '4' || tile == 'C') tile = '.';
+    Check(flow.Start(KitchenOrders(level)), "Old layout");
+    flow.Advance(149);
+    for (const auto& order : flow.GetHud().orders)
+      Check(order.recipe.id == "honey-ribs" || order.recipe.id == "garlic-eggplant",
+            "No steam or cucumber without stations");
+    level.layout.fill("............");
+    Check(KitchenOrders(level).orders.empty(), "No stations, no orders");
+  }
+  RoundConfig full{60, 75, std::vector<OrderSeed>(4, {"honey-ribs", 25}),
+                   {{1, {"century-cucumber", 30}}, {27, {"eggplant-ribs", 60}}}};
+  Check(flow.Start(full), "Queue when full");
+  flow.Advance(28);
+  const auto hud = flow.GetHud();
+  Check(hud.orders.size() == 5 && hud.orders.back().timeLimit == 30 && hud.orders.back().remainingSeconds == 27,
+        "Deferred order starts at vacancy, late double steam skipped");
+}
 
-  const Plate steamed{{Ingredient::Tomato, IngredientState::Prepared, {Step::Chop, Step::Steam}}};
-  const Plate roasted{{Ingredient::Tomato, IngredientState::Prepared, {Step::Chop, Step::Heat}}};
-  Check(flow.Start({60, 25, {{"steamed-tomato", 4}}, {}}), "Start steam-only order");
-  bool consumed = false;
-  auto consume = [&]() { consumed = true; return true; };
-  Check(flow.SubmitPlate(roasted, consume).status == DeliveryStatus::NoActiveOrder &&
-        !consumed, "Roast cannot fill a steam order");
-  Check(flow.SubmitPlate({{Ingredient::Tomato, IngredientState::Prepared, {Step::Steam}}},
-                         consume).status == DeliveryStatus::InvalidRecipe && !consumed,
-        "Steaming alone skips the cutting board");
-  flow.Advance(4);
-  Check(flow.SubmitPlate(steamed, consume).status == DeliveryStatus::OrderExpired &&
-        !consumed && flow.GetHud().score == 0, "Expired steam order leaves the plate intact");
-  Check(flow.Start(KitchenOrders(true)), "Start kitchen with steamer");
-  flow.Advance(99);
-  Check(flow.SubmitPlate(steamed).status == DeliveryStatus::OrderExpired, "Wait for the next order");
-  flow.Advance(1);
-  Check(flow.SubmitPlate(steamed).points == 25, "New steam order opens at 100 seconds");
-  Check(flow.Start(KitchenOrders(true), ScoringMode::Streak) &&
-        flow.SubmitPlate(roasted).bonus == 0 && flow.SubmitPlate(steamed).bonus == 5 &&
-        flow.GetHud().score == 55, "Roast and steam count as separate orders in one streak");
+void CheckRecipes() {
+  const int points[] = {20, 25, 25, 40, 30};
+  Check(Recipes().size() == 5, "Five recipes");
+  unsigned index = 0;
+  for (const auto& recipe : Recipes()) {
+    Check(recipe.points == points[index++] && FindRecipe(recipe.id) == &recipe,
+          "Base points and unique IDs");
+    const bool pair = recipe.ingredients.size() == 2;
+    Check(std::string(PlatingHint(recipe)) == (pair ? "组合装盘，出餐" : "装盘 → 出餐"),
+          "Show the matching plating instruction on each recipe");
+    if (recipe.id == "eggplant-ribs")
+      Check(CookingSteps(recipe.ingredients[0]) == "茄子 → 切 → 蒸 4 秒" &&
+            CookingSteps(recipe.ingredients[1]) == "排骨 → 蒸 4 秒", "Steps within a portion stay ordered");
+    for (unsigned cook : {0u, 1u}) {
+      Plate plate;
+      for (const auto& part : recipe.ingredients) {
+        plate.emplace_back(part.ingredient, IngredientState::Prepared, part.steps);
+        auto& log = plate.back().contributions;
+        for (auto step : part.steps) log.processing.push_back({step, cook});
+        log.platedBy = cook;
+        log.suppliedBy = 1 - cook;
+      }
+      OrderFlow flow;
+      Check(flow.Start({100, 75, {{recipe.id, 20}, {recipe.id, 20}}, {}}), "Start dish");
+      bool consumed = false;
+      auto take = [&] { consumed = true; return true; };
+      auto wrong = plate;
+      wrong.pop_back();
+      Check(flow.SubmitPlate(wrong, take).status == DeliveryStatus::InvalidRecipe, "Missing part");
+      wrong = plate;
+      wrong.front().steps.clear();
+      Check(flow.SubmitPlate(wrong, take).status == DeliveryStatus::InvalidRecipe, "Missing step");
+      wrong = plate;
+      wrong.front().state = IngredientState::Burned;
+      Check(flow.SubmitPlate(wrong, take).status == DeliveryStatus::Burned, "Burned dish");
+      wrong = plate;
+      wrong.front().contributions.platedBy = -1;
+      Check(flow.SubmitPlate(wrong, take).status == DeliveryStatus::InvalidRecipe, "Missing owner");
+      wrong = plate;
+      wrong.front().contributions.processing[0].playerIndex = 2;
+      Check(flow.SubmitPlate(wrong, take).status == DeliveryStatus::InvalidRecipe, "Bad actor");
+      if (plate.front().steps.size() == 2) {
+        wrong = plate;
+        std::swap(wrong.front().steps[0], wrong.front().steps[1]);
+        Check(flow.SubmitPlate(wrong, take).status == DeliveryStatus::InvalidRecipe, "Wrong order");
+      }
+      if (plate.size() == 2) {
+        wrong = plate;
+        wrong[1] = wrong[0];
+        Check(flow.SubmitPlate(wrong, take).status == DeliveryStatus::InvalidRecipe, "Duplicate part");
+        std::swap(plate[0], plate[1]);
+      }
+      Check(!consumed && flow.GetHud().score == 0, "Rejected plates stay in hand");
+      const auto first = flow.SubmitPlate(plate, take, 1 - cook);
+      Check(consumed && first.orderId == 1 && first.playerPoints[cook] == recipe.points - 2 &&
+            first.playerPoints[1 - cook] == 2, "FIFO tie and actual server credit");
+      Check(flow.SubmitPlate(plate, [] { return false; }, cook).status ==
+                DeliveryStatus::PlateUnavailable && flow.GetHud().score == recipe.points,
+            "Cannot score a failed collection");
+      const auto solo = flow.SubmitPlate(plate, take, cook);
+      Check(solo.playerPoints[cook] == recipe.points && solo.playerPoints[1 - cook] == 0,
+            "Supply alone earns nothing");
+      flow.Restart();
+      flow.Advance(20);
+      consumed = false;
+      Check(flow.SubmitPlate(plate, take).status == DeliveryStatus::OrderExpired &&
+            !consumed && flow.GetHud().score == 0, "Expired dish remains intact");
+    }
+  }
+}
+
+// 两人分别加工、装盘，交换持盘人再交付。第二、三单只增加团队奖励。
+void CheckRelay(const ReviewLevel& level) {
+  for (bool reverse : {false, true}) {
+    KitchenTest test;
+    test.map = LoadReviewLevel(level.id);
+    auto& round = test.round;
+    auto& stations = round.Stations();
+    Check(test.map && stations.AddMenuSupplyStation(1) && stations.AddMenuSupplyStation(2) &&
+          stations.AddStation(4, StationKind::Steamer) &&
+          stations.AddStation(6, StationKind::CuttingBoard) &&
+          stations.AddStation(9, StationKind::Plating) &&
+          round.Start({90, 75, std::vector<OrderSeed>(3, {"eggplant-ribs", 80}), {}},
+                      ScoringMode::Streak), "Prepare relay");
+    const auto one = Player::One, two = Player::Two;
+    for (int i = 0; i < 3; ++i) {
+      for (auto player : {reverse ? two : one, reverse ? one : two}) {
+        if (player == one) test.Chop(one, 2);
+        else test.Use(two, 1, InteractionStatus::Supplied);
+        test.Use(player, 4, InteractionStatus::StartedSteaming);
+        round.Advance(4);
+        test.Use(player, 4, InteractionStatus::Taken);
+        test.Use(player, 9, InteractionStatus::Plated);
+      }
+      test.Use(one, 9, InteractionStatus::Taken);
+      test.Use(one, 9, InteractionStatus::PlatePlaced);
+      test.Use(two, 9, InteractionStatus::Taken);
+      const auto id = test.hands.HeldItem(two);
+      Check(round.GetHud().playerPoints == PlayerPoints{{23*i, 17*i}} &&
+            round.SubmitHeldPlate(0, id).status == DeliveryStatus::PlateUnavailable &&
+            stations.GetPlate(id), "No early score or theft");
+      const auto served = test.Serve(two);
+      Check(served.playerPoints == PlayerPoints{{23, 17}} && served.bonus == 5*i &&
+            !stations.GetPlate(id) && test.Serve(two).status == DeliveryStatus::PlateUnavailable,
+            "Double steam 23/17, single consumption");
+    }
+    const auto hud = round.GetHud();
+    Check(hud.score == 135 && hud.bonusTotal == 15 &&
+          hud.playerPoints == PlayerPoints{{69, 51}}, "69 + 51 + 15 = 135");
+    if (reverse) continue;
+    Check(round.Restart() && round.GetHud().playerPoints == PlayerPoints{},
+          "Restart clears both accounts");
+    test.Chop(one, 2);
+    test.Use(one, 4, InteractionStatus::StartedSteaming);
+    round.Advance(4);
+    test.Use(two, 4, InteractionStatus::Taken);
+    test.Use(two, 9, InteractionStatus::Plated);
+    test.Use(one, 1, InteractionStatus::Supplied);
+    test.Use(one, 4, InteractionStatus::StartedSteaming);
+    round.Advance(4);
+    test.Use(two, 4, InteractionStatus::Taken);
+    test.Use(two, 9, InteractionStatus::Plated);
+    test.Use(one, 9, InteractionStatus::Taken);
+    Check(test.Serve(one).playerPoints == PlayerPoints{{32, 8}},
+          "P1 processes and serves, P2 receives both 4-point plating credits");
+  }
 }
 
 void CheckSteamer(const ReviewLevel& level) {
@@ -170,16 +317,17 @@ void CheckSteamer(const ReviewLevel& level) {
   test.map = editor.Build();
   auto& round = test.round;
   auto& stations = round.Stations();
-  Check(test.map && stations.AddStation(1, StationKind::Supply, Ingredient::Meat) &&
-        stations.AddStation(2, StationKind::Supply, Ingredient::Tomato) &&
+  Check(test.map && stations.AddStation(1, StationKind::Supply, Ingredient::Ribs) &&
+        stations.AddMenuSupplyStation(3) &&
         stations.AddStation(6, StationKind::CuttingBoard) &&
         stations.AddStation(4, StationKind::Steamer) && stations.AddStation(8, StationKind::WasteBin) &&
         stations.AddStation(9, StationKind::Plating) && stations.AddStation(7, StationKind::Stove) &&
-        stations.EnableRelocation(7, 12) && round.Start(KitchenOrders(true), ScoringMode::Streak),
+        stations.EnableRelocation(7, 12) && round.Start({150, 75, {{"steamed-kabocha", 70}, {"honey-ribs", 65}}, {}},
+                                                     ScoringMode::Streak),
         "Start a round with the steamer and moving stove");
   const auto p1 = Player::One;
   const auto p2 = Player::Two;
-  test.Chop(p1, 2);
+  test.Chop(p1, 3);
   test.Use(p1, 4, InteractionStatus::StartedSteaming);
   round.Advance(2);
   round.TogglePause();
@@ -194,9 +342,9 @@ void CheckSteamer(const ReviewLevel& level) {
   test.Use(p2, 4, InteractionStatus::Taken);
   test.PlateAndTake(p2);
   auto plate = test.hands.HeldItem(p2);
-  Check(test.Serve(p2).points == 25 && !stations.GetPlate(plate) &&
+  Check(test.Serve(p2).playerPoints == PlayerPoints{{19, 6}} && !stations.GetPlate(plate) &&
         test.Serve(p2).status == DeliveryStatus::PlateUnavailable && round.GetHud().score == 25,
-        "P2 serves P1's tomato once after four effective seconds");
+        "P2 serves P1's pumpkin once after four effective seconds");
   // 第 9 秒放肉，第 12 秒炉子要换位置，等挡路的玩家走开再取。
   auto rows = level.layout;
   const Cell target = FindMarker(rows, 'T');
@@ -216,7 +364,7 @@ void CheckSteamer(const ReviewLevel& level) {
   const auto served = test.Serve(p1);
   Check(served.points == 20 && served.bonus == 5 && round.GetHud().score == 50,
         "Meat served after relocation continues the shared streak");
-  test.Use(p1, 2, InteractionStatus::Supplied);
+  test.Use(p1, 3, InteractionStatus::Supplied);
   test.Use(p1, 8, InteractionStatus::Discarded);
   Check(test.hands.HeldItem(p1) == kEmptyHand && round.Restart() &&
         stations.ReadStation(4, state) && state.processing == ProcessingStage::Idle &&
@@ -230,14 +378,14 @@ void CheckKitchenRound(const ReviewLevel& level, ScoringMode mode) {
   test.map = LoadReviewLevel(level.id);
   auto& round = test.round;
   auto& stations = round.Stations();
-  Check(test.map && stations.AddStation(1, StationKind::Supply, Ingredient::Meat) &&
-            stations.AddStation(2, StationKind::Supply, Ingredient::Tomato) &&
-            stations.AddStation(3, StationKind::Supply, Ingredient::Lettuce) &&
+  Check(test.map && stations.AddStation(1, StationKind::Supply, Ingredient::Ribs) &&
+            stations.AddStation(2, StationKind::Supply, Ingredient::Eggplant) &&
+            stations.AddMenuSupplyStation(5) && stations.AddMenuSupplyStation(11) &&
             stations.AddStation(6, StationKind::CuttingBoard) &&
             stations.AddStation(7, StationKind::Stove) && stations.AddStation(9, StationKind::Plating),
         "Create map and food stations");
-  Check(round.Start({20, 75, {{"grilled-meat", 8}, {"grilled-meat", 7}},
-                     {{2, {"garden-salad", 9}}, {4, {"roasted-tomato", 9}}}}, mode),
+  Check(round.Start({20, 75, {{"honey-ribs", 8}, {"honey-ribs", 7}},
+                     {{2, {"century-cucumber", 9}}, {4, {"garlic-eggplant", 9}}}}, mode),
         "Start kitchen round");
   const auto p1 = Player::One;
   const auto p2 = Player::Two;
@@ -261,25 +409,25 @@ void CheckKitchenRound(const ReviewLevel& level, ScoringMode mode) {
             !stations.GetPlate(meat_plate) && round.GetHud().orders[0].status == OrderStatus::Active,
         "Only the first deadline settles and both hand inventories are cleared");
 
-  test.Chop(p1, 3);
+  test.Chop(p1, 11);
   test.Use(p1, 9, InteractionStatus::Plated);
-  test.Chop(p2, 2);
+  test.Chop(p2, 5);
   test.PlateAndTake(p2);
   // P1 交烤肉，P2 接着交沙拉，两个人的连单要算在一起。
   const bool streak = mode == ScoringMode::Streak;
   const auto salad = test.Serve(p2);
-  Check(salad.points == 30 && salad.bonus == (streak ? 5 : 0),
+  Check(salad.points == 30 && salad.playerPoints == PlayerPoints{{14, 16}} && salad.bonus == (streak ? 5 : 0),
         "Serve two-ingredient salad assembled by both players");
   test.Chop(p1, 2);
   test.Use(p1, 7, InteractionStatus::StartedHeating);
   round.Advance(3);
   test.Use(p1, 7, InteractionStatus::Taken);
   test.PlateAndTake(p1);
-  const auto tomato = test.Serve(p1);
+  const auto eggplant = test.Serve(p1);
   const int total = streak ? 90 : 75;
-  Check(tomato.points == 25 && tomato.bonus == (streak ? 10 : 0) &&
+  Check(eggplant.points == 25 && eggplant.bonus == (streak ? 10 : 0) &&
             round.GetHud().score == total && round.GetHud().bonusTotal == total - 75,
-        "Serve chopped and roasted tomato and check shared score");
+        "Serve chopped and roasted eggplant and check shared score");
 
   test.Chop(p2, 1);
   test.PlateAndTake(p2);
@@ -299,11 +447,13 @@ void CheckKitchenRound(const ReviewLevel& level, ScoringMode mode) {
 int main() {
   CheckScheduledOrders();
   CheckStreaks();
-  CheckSteamOrders();
+  CheckOrders();
+  CheckRecipes();
   for (const auto& level : ReviewLevels()) {
+    CheckRelay(level);
     CheckSteamer(level);
     CheckKitchenRound(level, ScoringMode::Standard);
     CheckKitchenRound(level, ScoringMode::Streak);
-    std::cout << level.name << ": steam and relocation passed, original dishes 75/90\n";
+    std::cout << level.name << ": relay 23/17 x3 +15 =135; salad 14/16; relocation passed\n";
   }
 }

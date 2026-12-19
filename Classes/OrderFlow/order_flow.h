@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <functional>
 #include <string>
@@ -42,13 +43,24 @@ using OrderId = std::size_t;
 struct IngredientRequirement {
     Ingredient ingredient;
     std::vector<Step> steps;
+    std::vector<int> stepPoints;
 };
+
+constexpr int kPlatingPoints = 4;
+constexpr int kServingPoints = 2;
+// 150 秒正式关卡按实测的三、四、五单得分分档。
+inline int RoundStars(int score) {
+    return score >= 130 ? 3 : score >= 105 ? 2 : score >= 75 ? 1 : 0;
+}
+
+using PlayerPoints = std::array<int, 2>;
 
 struct Recipe {
     std::string id;
     std::string name;
     std::vector<IngredientRequirement> ingredients;
     int points;
+    double minimumSeconds;
 };
 
 const std::vector<Recipe>& Recipes();
@@ -56,6 +68,8 @@ const Recipe* FindRecipe(const std::string& id);
 const Recipe* RecognizeRecipe(const Plate& plate);
 const char* IngredientName(Ingredient ingredient);
 const char* StepName(Step step);
+std::string CookingSteps(const IngredientRequirement& part);
+const char* PlatingHint(const Recipe& recipe);
 
 struct OrderSeed {
     std::string recipeId;
@@ -93,6 +107,7 @@ struct DeliveryResult {
     OrderId orderId; // 交付失败时为 0。
     int points; // 菜谱的基础分，连单奖励另外显示。
     int bonus;
+    PlayerPoints playerPoints;
 };
 
 struct HudOrder {
@@ -100,6 +115,7 @@ struct HudOrder {
     Recipe recipe;
     double remainingSeconds;
     OrderStatus status;
+    double timeLimit;
 };
 
 struct HudSnapshot {
@@ -114,6 +130,7 @@ struct HudSnapshot {
     unsigned bestStreak;
     double streakSeconds;
     int bonusTotal;
+    PlayerPoints playerPoints;
 };
 
 // 游戏场景在主线程使用它，一局共用一个 OrderFlow。
@@ -131,10 +148,11 @@ public:
     // 返回本局内唯一的订单号，添加失败时返回 0。
     OrderId AddOrder(const OrderSeed& seed);
 
-    // 工位收到 Served 后，才把交出去的餐盘收走。
+    // 单元测试和控制台演示使用，默认由 P1 交付。
     DeliveryResult SubmitPlate(const Plate& plate);
     // 找到有效订单后执行回调。回调只操作餐盘，返回成功才结算订单和分数。
-    DeliveryResult SubmitPlate(const Plate& plate, const std::function<bool()>& consume);
+    DeliveryResult SubmitPlate(const Plate& plate, const std::function<bool()>& consume,
+                               unsigned server = 0);
 
     RoundStatus Status() const { return status_; }
     HudSnapshot GetHud() const;
@@ -145,9 +163,11 @@ private:
         const Recipe* recipe;
         double remainingSeconds;
         OrderStatus status;
+        double timeLimit;
     };
 
-    void AgeOrder(Order& order, double seconds, bool roundFinished);
+    void OpenDueOrders();
+    std::size_t ActiveCount() const;
     void ClearStreak();
     DeliveryResult RecordDelivery(DeliveryStatus status, OrderId id = 0,
                                   int points = 0, int bonus = 0);
@@ -164,6 +184,7 @@ private:
     unsigned bestStreak_ = 0;
     double streakSeconds_ = 0;
     int bonusTotal_ = 0;
+    PlayerPoints playerPoints_{};
 };
 
 } // namespace kitchen

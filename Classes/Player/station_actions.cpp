@@ -11,8 +11,10 @@ constexpr int kServeStation = 10;
 std::string DeliveryFeedback(const DeliveryResult& result) {
   switch (result.status) {
     case DeliveryStatus::Served:
-      return "已交付 #" + std::to_string(result.orderId) + " +" +
-             std::to_string(result.points) +
+      return std::string(result.playerPoints[0] && result.playerPoints[1]
+                             ? "接力完成 #" : "已交付 #") +
+             std::to_string(result.orderId) + "  P1 +" + std::to_string(result.playerPoints[0]) +
+             "  P2 +" + std::to_string(result.playerPoints[1]) +
              (result.bonus ? "  连单 +" + std::to_string(result.bonus) : "");
     case DeliveryStatus::RoundInactive: return "本局已暂停或结束";
     case DeliveryStatus::Burned: return "食物已烧焦";
@@ -149,7 +151,7 @@ std::string HeldName(const FoodStations& stations, int id) {
 // The handler runs synchronously. Only PlayerHands commits an accepted ID.
 std::string InteractAt(KitchenRound& round, PlayerHands& hands, Player player,
                        const KitchenMap& map, Cell cell, Facing facing,
-                       StationActionFeedback* event) {
+                       StationActionFeedback* event, DeliveryResult* delivery) {
   std::string feedback;
   if (event) *event = {};
   auto handle = [&](const StationRequest& request) -> StationReply {
@@ -157,6 +159,7 @@ std::string InteractAt(KitchenRound& round, PlayerHands& hands, Player player,
     if (event) event->station = request.station_id;
     if (request.station_id == kServeStation) {
       const auto result = round.SubmitHeldPlate(actor, request.held_item_id);
+      if (delivery) *delivery = result;
       feedback = DeliveryFeedback(result);
       const bool served = result.status == DeliveryStatus::Served;
       if (event) event->accepted = served;

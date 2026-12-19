@@ -5,12 +5,32 @@
 
 #include "Player/kitchen_view.h"
 #include "Player/station_actions.h"
-#include "audio/include/AudioEngine.h"
 #include "cocos2d.h"
+#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32
+#include <mmsystem.h>
+#else
+#include "audio/include/AudioEngine.h"
+#endif
 
 namespace kitchen {
 namespace {
+#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32
+// Match the order cues on Windows: bundled OpenAL requires VC110.
+struct AudioEngine {
+  static bool Send(const std::wstring& command) {
+    return mciSendStringW(command.c_str(), nullptr, 0, nullptr) == 0;
+  }
+  static std::wstring Alias(int id) { return L"station_" + std::to_wstring(id); }
+  static void stop(int id) { Send(L"close " + Alias(id)); }
+  static void pause(int id) { Send(L"pause " + Alias(id)); }
+  static void resume(int id) { Send(L"resume " + Alias(id)); }
+  static void setVolume(int id, float v) {
+    Send(L"setaudio " + Alias(id) + L" volume to " + std::to_wstring(int(v * 1000)));
+  }
+};
+#else
 using cocos2d::AudioEngine;
+#endif
 using cocos2d::Color4F;
 using cocos2d::DrawNode;
 using cocos2d::Vec2;
@@ -223,10 +243,27 @@ void DrawStation(DrawNode& draw, const StationSnapshot& s,
 
 int Play(const std::string& file, float volume, bool loop) {
   if (!cocos2d::FileUtils::getInstance()->isFileExist(file)) return -1;
+#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32
+  static int serial = 0;
+  const int id = ++serial;
+  const auto alias = AudioEngine::Alias(id);
+  const auto path = cocos2d::FileUtils::getInstance()->fullPathForFilename(file + ".mp3");
+  const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, nullptr, 0);
+  if (length < 2 || path.find('"') != std::string::npos) return -1;
+  std::wstring wide(length, 0);
+  if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, &wide[0], length)) return -1;
+  wide.pop_back();
+  if (!AudioEngine::Send(L"open \"" + wide + L"\" type mpegvideo alias " + alias)) return -1;
+  AudioEngine::setVolume(id, volume);
+  if (AudioEngine::Send(L"play " + alias + (loop ? L" repeat" : L""))) return id;
+  AudioEngine::stop(id);
+  return -1;
+#else
   static cocos2d::AudioProfile profile;
   profile.name = "kitchen-feedback";
   profile.maxInstances = 6;
   return AudioEngine::play2d(file, loop, volume, &profile);
+#endif
 }
 
 void Stop(int& handle) {

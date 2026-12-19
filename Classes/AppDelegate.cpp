@@ -32,11 +32,12 @@
 #include <algorithm>
 #include <cstdlib>
 
-// #define USE_AUDIO_ENGINE 1
+#if CC_TARGET_PLATFORM != CC_PLATFORM_WIN32
+#define USE_AUDIO_ENGINE 1
+#endif
 
 #if USE_AUDIO_ENGINE
 #include "audio/include/AudioEngine.h"
-using namespace cocos2d::experimental;
 #endif
 
 USING_NS_CC;

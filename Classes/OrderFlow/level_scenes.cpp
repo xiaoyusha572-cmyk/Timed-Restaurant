@@ -1,6 +1,7 @@
 #include "OrderFlow/level_scenes.h"
 
 #include "Player/InputProbe.h"
+#include "OrderFlow/order_flow.h"
 
 namespace kitchen {
 namespace screen {
@@ -303,7 +304,11 @@ cocos2d::Scene* CreateLevelMenu() {
     preview->setPosition(24, 166);
     card->addChild(preview, 1);
     DrawLayout(preview, levels[i].layout, 32, true, i == 1);
-    Text(card, "150 秒    /    目标 75 分    /    移动烤炉", 14, 216, 149, kInk);
+    const auto bestKey = std::string("kitchen.best.five.") + levels[i].id;
+    const int best = UserDefault::getInstance()->getIntegerForKey(bestKey.c_str(), 0);
+    Text(card, "150 秒   /   目标 75 分   /   移动烤炉", 14, 24, 149, kInk, 0);
+    Text(card, best ? "最佳 " + std::to_string(best) + " 分 · " +
+         std::to_string(RoundStars(best)) + " 星" : "暂无纪录", 14, 408, 149, kInk, 1);
     Button(card, "开始游戏  " + std::to_string(i + 1), 137, 112, 226,
            kGold, [i, open]() { open(i, false); });
     Button(card, "编辑地图", 336, 112, 144, kMint, [i, open]() { open(i, true); });

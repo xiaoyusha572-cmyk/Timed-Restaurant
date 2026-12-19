@@ -7,19 +7,20 @@ int main() {
   for (const auto& level : ReviewLevels()) {
     auto map = LoadReviewLayout(level.layout);
     KitchenRound round;
-    assert(map && round.Start(KitchenOrders(true)));
+    assert(map && round.Start(KitchenOrders(level)));
     assert(RegisterKitchenStations(round.Stations(), level.layout));
     PlayerHands hands;
     const auto one = Player::One;
     const auto two = Player::Two;
     StationActionFeedback event;
+    DeliveryResult delivery{};
     auto use = [&](Player player, char marker) {
       const Cell target = FindMarker(level.layout, marker);
       const bool top = target.y == kReviewHeight - 1;
       const Cell cell{target.x, target.y + (top ? -1 : 1)};
       assert(map->Walkable(cell));
       return InteractAt(round, hands, player, *map, cell,
-                        top ? Facing::Up : Facing::Down, &event);
+                        top ? Facing::Up : Facing::Down, &event, &delivery);
     };
     const auto& stations = round.Stations();
     assert(ActionHint(stations, 0, 0).empty());
@@ -45,6 +46,7 @@ int main() {
     assert(use(two, '6') == "已取走");
     assert(hands.HeldItem(two) == cucumber);
     assert(use(two, 'S') == "请先拿到餐盘");
+    assert(delivery.status == DeliveryStatus::PlateUnavailable);
     assert(hands.HeldItem(two) == cucumber);
     assert(use(two, '9') == "已装盘");
     assert(event.station == 9 && event.accepted && event.status == InteractionStatus::Plated);
@@ -71,6 +73,20 @@ int main() {
     assert(use(one, 'S') == "做法不符，餐盘已保留");
     assert(event.station == 10 && !event.accepted);
     assert(hands.HeldItem(one) == plate && round.Stations().GetPlate(plate));
+    if (std::string(level.id) == "corridors") {
+      assert(use(one, '9') == "已放回餐盘");
+      assert(use(one, '5') == "已取走");
+      assert(use(one, '6') == "已放好，再按一次切配");
+      assert(use(one, '6') == "切好了，可以取走");
+      assert(use(one, '6') == "已取走");
+      assert(use(one, '9') == "已装盘");
+      assert(use(two, '9') == "已取走");
+      assert(HeldName(round.Stations(), plate).find("皮蛋拌黄瓜") == 0);
+      assert(use(two, 'S').find("接力完成") == 0);
+      assert(delivery.status == DeliveryStatus::Served && delivery.points == 30);
+      assert(hands.HeldItem(two) == kEmptyHand && !round.Stations().GetPlate(plate));
+      assert((round.GetHud().playerPoints == PlayerPoints{{14, 16}}));
+    }
     assert(round.Restart());
     hands.Reset();
     assert(use(one, 'C') == "已取走");

@@ -23,7 +23,8 @@ struct StationActionFeedback {
 
 std::string InteractAt(KitchenRound& round, PlayerHands& hands, Player player,
                        const KitchenMap& map, Cell cell, Facing facing,
-                       StationActionFeedback* event = nullptr);
+                       StationActionFeedback* event = nullptr,
+                       DeliveryResult* delivery = nullptr);
 }  // namespace kitchen
 
 #endif  // TIMED_RESTAURANT_CLASSES_PLAYER_STATION_ACTIONS_H_

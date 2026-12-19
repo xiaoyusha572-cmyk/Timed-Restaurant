@@ -85,3 +85,15 @@ A+B 联调。AI 协助整合 d7f4fba 和 cc62cbc，处理 InputProbe.cpp、level
 
 ### A · 手绘双厨试版
 Resources/atelier/portraits.png 由 OpenAI 图像生成辅助制作，按两行三列排列，每行从左到右为正面、侧面、背面。kitchen_view.cpp 复用侧面镜像，按实际行走步幅调节鞋子和身体位置。场景节点持有精灵，ChefView 仅借用，关卡退出时随场景释放。原碰撞体、工位判定和持物坐标不变。
+
+2026-12-19：C 使用 Codex 辅助接入五道菜、按图发单、逐份计分、联调文字和自动测试。菜谱与分值来自 12 月 20 日收尾分工，基线为 feature/player-map 的 12a494b 源码包。
+
+2026-12-19：C 使用 Codex 辅助制作订单卡和矢量菜品示意图，接入教学、菜谱、暂停、计时、个人分及关卡纪录。用临时 Cocos 测试场景检查 960×720 渲染与暂停恢复。
+
+2026-12-19：C 使用 Codex 辅助进行两关自动路线计时、星级与接力提示开发。Resources/OrderCues 的 7 个 MP3 为本项目用正弦波、衰减包络和随机噪声合成的短音，经 FFmpeg 编码，未使用采样素材。Windows 使用系统 WinMM 播放，其他平台使用 Cocos AudioEngine。订单音量独立控制，后续由 B 核对统一音频接口。
+
+2026-12-19：C 使用 Codex 辅助同步 feature/player-map 的 776b392 源码包。保留 A 的持物节点，将蒸烤进度挂到 4、7 号工位，调整组合装盘提示、结算分栏和 2 秒订单反馈。
+
+C 使用 Codex 合入 B 的 d7f4fba 工位反馈，更新订单预警、顶部提示框。Windows 用 FFmpeg 从 B 的 OGG 转码生成同名 MP3 副本，沿用 WinMM 播放。其他平台保留原版 OGG。
+
+C 使用 Codex 辅助在 feature/player-map@f0428dc 上整合五菜联调版。保留 A 的场景、角色与动作提示、B 的工位状态和音效。C 增加逐份分账、团队连单、超时卡和结算反馈。对话索引为“同步下来，按她的要求做这个”。
