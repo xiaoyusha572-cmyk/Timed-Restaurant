@@ -21,6 +21,7 @@ extern const cocos2d::Color3B kGold;
 extern const cocos2d::Color3B kMint;
 
 cocos2d::Scene* Background();
+void KitchenBackdrop(cocos2d::Node* scene, bool night, bool editor);
 const char* SupplyTitle(char marker);
 cocos2d::Label* Text(cocos2d::Node* parent, const std::string& value, float size,
                      float x, float y, const cocos2d::Color3B& color,

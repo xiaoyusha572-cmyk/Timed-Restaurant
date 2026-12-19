@@ -12,6 +12,7 @@ constexpr int kSteamerStation = 4;
 constexpr int kStoveStation = 7;
 
 bool RegisterKitchenStations(FoodStations& stations, const ReviewLayout& rows);
+std::string ActionHint(const FoodStations& stations, int id, int hand);
 std::string HeldName(const FoodStations& stations, int id);
 std::string InteractAt(KitchenRound& round, PlayerHands& hands, Player player,
                        const KitchenMap& map, Cell cell, Facing facing);

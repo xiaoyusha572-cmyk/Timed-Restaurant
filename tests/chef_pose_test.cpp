@@ -8,6 +8,17 @@ int main() {
   auto map = KitchenMap::Create(3, 3, {0, 0, 0, 0, 7, 0, 0, 0, 0},
                                 {{{0, 1}, {2, 1}}});
   assert(map);
+  bool seen[24]{};
+  for (bool first : {true, false}) {
+    for (auto facing : {Facing::Left, Facing::Right, Facing::Up, Facing::Down}) {
+      for (float step : {0.f, 1.f, -1.f}) {
+        const int frame = ChefFrame(first, facing, step);
+        assert(frame >= 0 && frame < 24 && !seen[frame]);
+        seen[frame] = true;
+      }
+      assert(ChefFrame(first, facing, 0.f) == ChefFrame(first, facing, 0.1f));
+    }
+  }
   const PlayerPosition center{80, 60};
   assert(CarryPosition(center, Facing::Left).x == 69);
   assert(CarryPosition(center, Facing::Right).x == 91);

@@ -51,54 +51,33 @@ ChefView MakeChef(cocos2d::Node* board, bool first) {
                              : Color4F(0.04f, 0.34f, 0.63f, 1);
   auto* body = DrawNode::create();
   board->addChild(body);
-  const Color4F hair(0.29f, 0.15f, 0.12f, 1);
-  const Color4F skin(1, 0.81f, 0.65f, 1);
   auto* shadow = DrawNode::create();
-  shadow->drawSolidCircle({0, 0}, 9, 0, 24, Color4F(0.23f, 0.11f, 0.08f, 0.24f));
-  shadow->setScaleY(0.32f);
   board->addChild(shadow, -1);
-  body->drawSolidCircle({0, -2}, 7, 0, 24, ink);
-  body->drawSolidCircle({0, -2}, 6.4f, 0, 24, coat);
-  for (float side : {-1.f, 1.f}) {
-    body->drawSolidCircle({side * 6, -2}, 2.5f, 0, 16, Color4F::WHITE);
-    body->drawSolidCircle({side * 6, -3.5f}, 1.8f, 0, 16, skin);
+  shadow->drawSolidCircle({0, 0}, 9, 0, 24, Color4F(0.18f, 0.09f, 0.12f, 0.28f));
+  shadow->setScaleY(0.42f);
+  auto* pose = cocos2d::Sprite::create("atelier/chefs.png");
+  if (pose) {
+    body->addChild(pose);
+    pose->setScale(27.f / (pose->getTexture()->getContentSize().width / 6));
+    pose->setPosition(0, 2);
+  } else {
+    body->drawSolidCircle({0, 0}, 8, 0, 20, coat);
   }
-  body->drawSolidCircle({0, 4}, 7.2f, 0, 28, hair);
-  auto* face = DrawNode::create();
-  body->addChild(face);
-  face->drawSolidCircle({0, 3.3f}, 5.6f, 0, 24, skin);
-  for (float side : {-1.f, 1.f}) {
-    face->drawSolidCircle({side * 2.2f, 3}, 0.85f, 0, 12, ink);
-    face->drawSolidCircle({side * 3.5f, 1.6f}, 0.9f, 0, 12,
-                          Color4F(1, 0.55f, 0.49f, 1));
-  }
-  face->drawSegment({-0.6f, 1}, {0.6f, 1}, 0.35f, hair);
-  auto* hat = DrawNode::create();
-  body->addChild(hat, 1);
-  for (float r : {3.8f, 3.2f}) {
-    for (float x : {-4.f, 0.f, 4.f})
-      hat->drawSolidCircle({x, x == 0 ? 11.f : 9.5f}, r, 0, 20,
-                           r > 3.5f ? hair : Color4F::WHITE);
-  }
-  hat->drawSolidRect({-5, 6}, {5, 10}, Color4F::WHITE);
-  hat->drawSolidRect({-5, 6}, {5, 7}, coat);
   auto* pin = DrawNode::create();
   body->addChild(pin, 2);
+  pin->setPosition(-7, 12);
   if (first) {
-    pin->drawSolidCircle({0, -5}, 5, 0, 24, coat);
+    pin->drawSolidCircle({0,0}, 5, 0, 24, coat);
   } else {
-    const Vec2 diamond[] = {{0, 1}, {7, -5}, {0, -11}, {-7, -5}};
+    const Vec2 diamond[] = {{0,6}, {7,0}, {0,-6}, {-7,0}};
     pin->drawSolidPoly(diamond, 4, coat);
   }
-  auto* badge = screen::Text(pin, first ? "P1" : "P2", 23, 0, -5,
-                             screen::kPaper);
-  badge->setScale(0.25f);
-  auto shoe = [body, ink](float x) {
-    auto* foot = DrawNode::create();
-    foot->drawSolidCircle({x, -7}, 2, 0, 12, ink);
-    body->addChild(foot, -1);
-    return foot;
-  };
+  screen::Text(pin, first ? "P1" : "P2", 22, 0, 0, screen::kPaper)->setScale(0.25f);
+  auto* impact = DrawNode::create();
+  board->addChild(impact, 2);
+  for (float dy : {-3.f, 0.f, 3.f})
+    impact->drawSegment({16,dy}, {19,dy*1.6f}, 0.7f, Color4F(1,0.66f,0.12f,1));
+  impact->setVisible(false);
   auto* arrow = DrawNode::create();
   body->addChild(arrow);
   const Vec2 outline[] = {{10, 5}, {17, 0}, {10, -5}};
@@ -120,7 +99,7 @@ ChefView MakeChef(cocos2d::Node* board, bool first) {
   board->addChild(carry, 1);
   carry->setVisible(false);
   AddPreview(carry, false);
-  return {body, arrow, shoe(-4), shoe(4), target, face, shadow, carry};
+  return {body, arrow, pose, first, impact, target, shadow, carry};
 }
 
 void UpdateChef(const ChefView& view, const KitchenMap& map,
@@ -129,15 +108,22 @@ void UpdateChef(const ChefView& view, const KitchenMap& map,
   view.carry->setPosition(carry.x, carry.y);
   view.body->setPosition(position.x, position.y);
   const Cell direction = FacingOffset(facing);
-  view.face->setVisible(facing != Facing::Up);
-  view.face->setPosition(direction.x * 1.5f, direction.y * 0.5f);
+  if (view.pose) {
+    const auto size = view.pose->getTexture()->getContentSize();
+    const auto w = size.width / 6, h = size.height / 4;
+    const int frame = ChefFrame(view.first, facing, step);
+    if (view.pose->getTag() != frame) {
+      view.pose->setTextureRect({(frame%6)*w, (frame/6)*h, w, h});
+      view.pose->setTag(frame);
+    }
+  }
   view.shadow->setPosition(position.x, position.y - 9);
   const float angle = direction.x < 0 ? 180.0f : -90.0f * direction.y;
-  view.left_shoe->setPositionY(step);
-  view.right_shoe->setPositionY(-step);
-  view.body->setRotation(3 * step);
-  view.arrow->setRotation(angle - 3 * step);
-  view.arrow->setPositionY(facing == Facing::Up ? 5 : 0);
+  view.impact->setPosition(position.x, position.y);
+  view.impact->setRotation(angle);
+  view.body->setRotation(2 * step);
+  view.arrow->setRotation(angle - 2 * step);
+  view.arrow->setPositionY(facing == Facing::Up ? 6 : 0);
   const Cell cell = HighlightCell(map, position, facing);
   view.target->setVisible(map.Contains(cell));
   view.target->setPosition((cell.x + 0.5f) * kTileSize,
@@ -150,26 +136,12 @@ void DrawKitchenEdges(cocos2d::Node* board, const KitchenMap& map) {
   auto* detail = cocos2d::DrawNode::create();
   board->addChild(detail, -2);
   const Color4F shade(0.07f, 0.17f, 0.18f, 0.26f);
-  const Color4F light(1, 1, 1, 0.56f);
   for (int y = 0; y < map.Height(); ++y) {
     for (int x = 0; x < map.Width(); ++x) {
-      const Cell cell{x, y};
-      if (map.Walkable(cell)) continue;
-      const float left = static_cast<float>(x * kTileSize);
-      const float bottom = static_cast<float>(y * kTileSize);
-      const float right = left + kTileSize;
-      const float top = bottom + kTileSize;
-      if (map.StationAt(cell)) {
-        detail->drawSolidRect({left + 3, top - 5}, {right - 3, top - 3}, light);
-        detail->drawSolidRect({left + 3, bottom + 3}, {right - 3, bottom + 6},
-                              shade);
-      } else {
-        detail->drawSolidRect({left, bottom}, {right, bottom + 6}, shade);
-        detail->drawSolidRect({left + 1, top - 3}, {right - 1, top - 1}, light);
-        for (float pin : {left + 5, right - 5}) {
-          detail->drawSolidCircle({pin, top - 7}, 1.3f, 0, 10, shade);
-        }
-      }
+      if (map.Walkable({x,y}) || !map.Walkable({x,y-1})) continue;
+      const auto center = StationCenter({x,y});
+      detail->drawSolidRect({center.x-17, center.y-22},
+                            {center.x+18, center.y-20}, shade);
     }
   }
 }

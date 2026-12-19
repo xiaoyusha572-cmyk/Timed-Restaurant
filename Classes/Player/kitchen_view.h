@@ -5,6 +5,7 @@
 
 namespace cocos2d {
 class Node;
+class Sprite;
 }
 
 namespace kitchen {
@@ -12,10 +13,10 @@ namespace kitchen {
 struct ChefView {
   cocos2d::Node* body;
   cocos2d::Node* arrow;
-  cocos2d::Node* left_shoe;
-  cocos2d::Node* right_shoe;
+  cocos2d::Sprite* pose;
+  bool first;
+  cocos2d::Node* impact;
   cocos2d::Node* target;
-  cocos2d::Node* face;
   cocos2d::Node* shadow;
   cocos2d::Node* carry;
 };

@@ -91,6 +91,9 @@ void BindFullscreen(GLViewImpl* view) {
             events->dispatchCustomEvent(kitchen::kToggleFullscreen);
     };
 #if CC_TARGET_PLATFORM == CC_PLATFORM_MAC
+    events->addCustomEventListener(Director::EVENT_RESET, [](EventCustom*) {
+        kitchen::FinishKitchenFrames();
+    });
     events->addCustomEventListener(kitchen::kToggleFullscreen, [](EventCustom*) {
         kitchen::ToggleKitchenFullscreen();
     });

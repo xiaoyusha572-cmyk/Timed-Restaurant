@@ -22,6 +22,17 @@ inline int LayoutStationId(char marker) {
   return marker >= '1' && marker <= '9' ? marker - '0' : 0;
 }
 
+inline const char* SupplyName(int id) {
+  switch (id) {
+    case 1: return "排骨";
+    case 2: return "茄子";
+    case 3: return "贝贝南瓜";
+    case 5: return "皮蛋";
+    case 11: return "黄瓜";
+    default: return "";
+  }
+}
+
 inline bool IsSupplyMarker(char marker) {
   return marker == '1' || marker == '2' || marker == '3' ||
          marker == '5' || marker == 'C';

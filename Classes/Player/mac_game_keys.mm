@@ -1,6 +1,7 @@
 #include "Player/mac_game_keys.h"
 
 #include <bitset>
+#include "renderer/backend/metal/DeviceMTL.h"
 
 #import <Cocoa/Cocoa.h>
 #import <Carbon/Carbon.h>
@@ -94,6 +95,19 @@ void ToggleKitchenFullscreen() {
     [window displayIfNeeded];
     pending = false;
   });
+}
+
+// Drain outstanding frame callbacks before Director destroys Metal state.
+// No wait on a normal frame, scene switch, or loss of focus.
+void FinishKitchenFrames() {
+#ifdef CC_USE_METAL
+  auto* device = static_cast<cocos2d::backend::DeviceMTL*>(
+      cocos2d::backend::Device::getInstance());
+  id<MTLCommandQueue> queue = device->getMTLCommandQueue();
+  id<MTLCommandBuffer> fence = [queue commandBuffer];
+  [fence commit];
+  [fence waitUntilCompleted];
+#endif
 }
 
 void InstallGameKeys(cocos2d::Scene* scene,

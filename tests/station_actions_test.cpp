@@ -20,12 +20,18 @@ int main() {
       return InteractAt(round, hands, player, *map, cell,
                         top ? Facing::Up : Facing::Down);
     };
+    const auto& stations = round.Stations();
+    assert(ActionHint(stations, 0, 0).empty());
+    assert(ActionHint(stations, 11, 0) == "取黄瓜");
+    assert(ActionHint(stations, 10, 0) == "请先拿盘");
     assert(use(one, 'C') == "已取走");
     assert(use(two, '5') == "已取走");
     const auto cucumber = hands.HeldItem(one);
     const auto egg = hands.HeldItem(two);
     assert(cucumber != egg && egg && cucumber);
     assert(use(one, '6') == "已放好，再按一次切配");
+    assert(ActionHint(stations, 6, 0) == "切配");
+    assert(ActionHint(stations, 6, egg) == "工位已占用");
     assert(use(two, '6') == "工位已占用");
     assert(hands.HeldItem(two) == egg && hands.HeldItem(one) == kEmptyHand);
     assert(use(two, '8') == "已丢弃手里的物品");

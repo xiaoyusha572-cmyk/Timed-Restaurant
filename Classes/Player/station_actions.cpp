@@ -80,6 +80,41 @@ bool RegisterKitchenStations(FoodStations& stations, const ReviewLayout& rows) {
          stations.EnableRelocation(kStoveStation, kStoveInterval);
 }
 
+// A read-only hint. B remains responsible for accepting an interaction.
+std::string ActionHint(const FoodStations& stations, int id, int hand) {
+  if (id == kServeStation) return stations.GetPlate(hand) ? "提交餐盘" : "请先拿盘";
+  StationSnapshot state{};
+  if (!id || !stations.ReadStation(id, state)) return "";
+  if (state.relocation == RelocationStage::Moving) return "移位中";
+  if (state.kind == StationKind::Supply) {
+    if (hand) return "请先空手";
+    return std::string("取") + SupplyName(id);
+  }
+  if (id == kWasteStation) return hand ? "丢弃手中物" : "手中为空";
+  const auto* food = stations.GetIngredient(hand);
+  if (state.kind == StationKind::Plating) {
+    if (!hand) return state.item ? "取餐盘" : "装盘台空";
+    if (stations.GetPlate(hand)) return state.item ? "已有餐盘" : "放回餐盘";
+    return food && food->state == IngredientState::Prepared ? "装盘" : "先加工";
+  }
+  if (state.item && hand) return "工位已占用";
+  switch (state.processing) {
+    case ProcessingStage::AwaitingChop: return "切配";
+    case ProcessingStage::Heating: return "烤制中";
+    case ProcessingStage::Steaming: return "蒸制中";
+    case ProcessingStage::Ready: return "取出食材";
+    case ProcessingStage::Burned: return "清理焦食";
+    default: break;
+  }
+  if (!hand) return "工位为空";
+  if (!food) return "请拿食材";
+  if (id == kChopStation)
+    return food->state == IngredientState::Raw ? "放上砧板" : "已加工";
+  for (auto step : food->steps)
+    if (step == Step::Steam || step == Step::Heat) return "已加热";
+  return id == kSteamerStation ? "放入蒸锅" : "放入烤炉";
+}
+
 // 同一份食材换人接手时，手里的编号和加工状态都能看见。
 std::string HeldName(const FoodStations& stations, int id) {
   if (id == kEmptyHand) return "空";

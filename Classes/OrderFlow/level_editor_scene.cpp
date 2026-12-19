@@ -52,8 +52,14 @@ class EditorUI {
     board_ = Node::create();
     board_->setPosition(48, 138);
     scene->addChild(board_);
-    Text(scene, std::string("编辑厨房  /  ") + LevelTitle(level), 26, 48, 668,
+    Text(scene, std::string("编辑厨房  /  ") + LevelTitle(level), 23, 58, 670,
          kPaper, 0);
+    Text(scene, "方向键移动   回车操作   1–5 工具   T 试玩", 14, 524, 670, kPaper);
+    cursor_ = DrawNode::create();
+    cursor_->drawRect({1,1}, {71,71}, Color4F::WHITE);
+    cursor_->drawRect({3,3}, {69,69}, Color4F(0.09f,0.34f,0.45f,1));
+    cursor_->setVisible(false);
+    scene->addChild(cursor_, 2);
     status_ = Text(scene, " ", 17, 480, 104, kPaper);
     validation_ = Text(scene, " ", 14, 912, 603, kMint, 1);
     tool_line_ = DrawNode::create();
@@ -78,12 +84,46 @@ class EditorUI {
       Hint("点空格放置蒸锅，点击已有蒸锅可撤掉");
   }
 
+  void Key(EventKeyboard::KeyCode key) {
+    using K = EventKeyboard::KeyCode;
+    switch (key) {
+      case K::KEY_ESCAPE: return Back();
+      case K::KEY_1: return Select(Tool::Move);
+      case K::KEY_2: return Select(Tool::Wall);
+      case K::KEY_3: return Select(Tool::Erase);
+      case K::KEY_4: return Select(Tool::Steamer);
+      case K::KEY_5: return Select(Tool::Supply);
+      case K::KEY_T: return Play();
+      case K::KEY_R: return Reset();
+      case K::KEY_L: return Load();
+      case K::KEY_S: return Save();
+      case K::KEY_LEFT_ARROW: --focus_.x; break;
+      case K::KEY_RIGHT_ARROW: ++focus_.x; break;
+      case K::KEY_UP_ARROW: ++focus_.y; break;
+      case K::KEY_DOWN_ARROW: --focus_.y; break;
+      case K::KEY_ENTER:
+      case K::KEY_SPACE:
+        if (cursor_->isVisible())
+          Click(board_->convertToWorldSpace({(focus_.x + 0.5f)*kCellSize,
+                                             (focus_.y + 0.5f)*kCellSize}));
+        break;
+      default: return;
+    }
+    focus_.x = std::max(0, std::min(kReviewWidth - 1, focus_.x));
+    focus_.y = std::max(0, std::min(kReviewHeight - 1, focus_.y));
+    cursor_->setPosition(board_->getPosition() +
+                         Vec2(focus_.x*kCellSize, focus_.y*kCellSize));
+    cursor_->setVisible(true);
+  }
+
   bool Click(const Vec2& world) {
     const auto point = board_->convertToNodeSpace(world);
     if (point.x < 0 || point.y < 0 || point.x >= kCellSize * kReviewWidth ||
         point.y >= kCellSize * kReviewHeight) return false;
     const Cell cell{static_cast<int>(point.x / kCellSize),
                     static_cast<int>(point.y / kCellSize)};
+    focus_ = cell;
+    cursor_->setVisible(false);
     pending_ = Pending::None;
     if (tool_ == Tool::Move) {
       const char tile = editor_.Layout()[kReviewHeight - 1 - cell.y][cell.x];
@@ -213,6 +253,7 @@ class EditorUI {
           if (editor_.Layout()[kReviewHeight - 1 - y][x] != '.') continue;
           const bool valid = destinations[y][x];
           const Vec2 c((x + 0.5f) * kCellSize, (y + 0.5f) * kCellSize);
+          outline->drawSolidCircle(c, 10, 0, 16, Color4F(1, 0.97f, 0.84f, 0.92f));
           const Color4F color = valid ? Color4F(0.05f, 0.5f, 0.35f, 0.85f)
                                       : Color4F(0.92f, 0.17f, 0.1f, 1);
           if (valid) {
@@ -240,6 +281,8 @@ class EditorUI {
   Tool tool_ = Tool::Move;
   Pending pending_ = Pending::None;
   Cell source_{-1, -1};
+  Cell focus_{0, kReviewHeight-1};
+  DrawNode* cursor_;
   Node* board_;
   Label* status_;
   Label* validation_;
@@ -251,25 +294,26 @@ cocos2d::Scene* CreateLevelEditor(const ReviewLevel& level) {
   using namespace cocos2d;
   using namespace screen;
   auto* scene = Background();
+  KitchenBackdrop(scene, std::string(level.id) == "corridors", true);
   auto editor = std::make_shared<EditorUI>(scene, level);
   Button(scene, "返回选关", 842, 668, 140, kPaper, [editor]() { editor->Back(); });
-  Button(scene, "移动", 110, 609, 124, kPaper, [editor]() { editor->Select(Tool::Move); });
-  Button(scene, "放墙", 246, 609, 124, kPaper, [editor]() { editor->Select(Tool::Wall); });
-  Button(scene, "擦墙", 382, 609, 124, kPaper, [editor]() { editor->Select(Tool::Erase); });
-  Button(scene, "蒸锅", 518, 609, 124, kPaper, [editor]() { editor->Select(Tool::Steamer); });
-  Button(scene, "补料", 654, 609, 124, kPaper,
+  Button(scene, "移动  1", 110, 609, 124, kPaper, [editor]() { editor->Select(Tool::Move); });
+  Button(scene, "放墙  2", 246, 609, 124, kPaper, [editor]() { editor->Select(Tool::Wall); });
+  Button(scene, "擦墙  3", 382, 609, 124, kPaper, [editor]() { editor->Select(Tool::Erase); });
+  Button(scene, "蒸锅  4", 518, 609, 124, kPaper, [editor]() { editor->Select(Tool::Steamer); });
+  Button(scene, "补料  5", 654, 609, 124, kPaper,
          [editor]() { editor->Select(Tool::Supply); });
-  Button(scene, "恢复初始", 125, 49, 154, kPaper, [editor]() { editor->Reset(); });
-  Button(scene, "读取存档", 459, 49, 142, kPaper, [editor]() { editor->Load(); });
-  Button(scene, "保存地图", 615, 49, 142, kMint, [editor]() { editor->Save(); });
-  Button(scene, "试玩这张图", 808, 49, 208, kGold, [editor]() { editor->Play(); });
+  Button(scene, "恢复初始  R", 125, 49, 154, kPaper, [editor]() { editor->Reset(); });
+  Button(scene, "读取存档  L", 459, 49, 142, kPaper, [editor]() { editor->Load(); });
+  Button(scene, "保存地图  S", 615, 49, 142, kMint, [editor]() { editor->Save(); });
+  Button(scene, "试玩这张图  T", 808, 49, 208, kGold, [editor]() { editor->Play(); });
   auto* touch = EventListenerTouchOneByOne::create();
   touch->onTouchBegan = [editor](Touch* point, Event*) {
     return editor->Click(point->getLocation());
   };
   auto* keys = EventListenerKeyboard::create();
   keys->onKeyReleased = [editor](EventKeyboard::KeyCode key, Event*) {
-    if (key == EventKeyboard::KeyCode::KEY_ESCAPE) editor->Back();
+    editor->Key(key);
   };
   auto* events = scene->getEventDispatcher();
   events->addEventListenerWithSceneGraphPriority(touch, scene);

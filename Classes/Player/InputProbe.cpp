@@ -166,6 +166,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     auto* edges = cocos2d::Node::create();
     board->addChild(edges, -2);
     const bool night = std::string(selected.id) == "corridors";
+    screen::KitchenBackdrop(scene, night, false);
     auto* warning = cocos2d::DrawNode::create();
     board->addChild(warning, -1);
     const cocos2d::Color4F amber(1, 0.49f, 0.05f, 1);
@@ -177,7 +178,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     }
     warning->drawSegment({-4, 13}, {0, 9}, 1.2f, amber);
     warning->drawSegment({4, 13}, {0, 9}, 1.2f, amber);
-    auto* notice = screen::Text(scene, " ", 15, 478, 100, screen::kGold);
+    auto* notice = screen::Text(scene, " ", 15, 480, 688, screen::kGold);
     auto* station_layer = cocos2d::Node::create();
     board->addChild(station_layer, -2);
     auto redraw = [station_layer, floor, edges, rows, map, board, night, warning, notice]() {
@@ -205,6 +206,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       session->cycles = {};
       session->touching = {};
       for (unsigned i = 0; i < markers.size(); ++i) {
+        markers[i].impact->setVisible(false);
         markers[i].carry->setVisible(false);
         const auto spawn = map->Spawn(i);
         session->positions[i] = {(spawn.x + 0.5f) * kTileSize,
@@ -219,17 +221,10 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     auto* header = screen::Text(scene, " ", 21, 898, 684, screen::kPaper, 1);
     auto* left_orders = screen::Text(scene, " ", 17, 48, 659, screen::kPaper, 0);
     auto* right_orders = screen::Text(scene, " ", 17, 340, 659, screen::kPaper, 0);
-    std::string guide = "五料联调  ·  取料 / 加工 / 装盘     新订单与个人计分待接入";
-    std::string supplies;
-    for (char id : std::string("1235C")) {
-      if (FindMarker(selected.layout, id).x < 0) continue;
-      if (!supplies.empty()) supplies += "   ";
-      supplies += screen::SupplyTitle(id);
-    }
-    screen::Text(scene, supplies, 20, 480, 625, screen::kPaper);
     left_orders->setVisible(false);
     right_orders->setVisible(false);
-    screen::Text(scene, guide, 16, 480, 570, screen::kMint);
+    notice->setVisible(true);
+    SetText(notice, "五料试做   ·   暂不结算");
     auto* stove_status = screen::Text(scene, " ", 16, 48, 100, screen::kGold, 0);
     auto* steam_status = screen::Text(scene, " ", 16, 292, 100, screen::kGold, 0);
     screen::Text(scene, trial ? "P  暂停或继续     R  重新开始游戏     Esc  返回编辑"
@@ -340,11 +335,14 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
           session->round, session->hands, player, *map, cell, facing);
       markers[index].carry->setVisible(session->hands.HeldItem(player) != kEmptyHand);
     };
+    const std::array<cocos2d::Label*, 2> hints{{
+        screen::Text(scene, "", 16, 115, 50, screen::kGold),
+        screen::Text(scene, "", 16, 845, 50, screen::kMint)}};
     auto* trace = std::getenv("KITCHEN_TRACE_LEFT")
                       ? screen::Text(scene, " ", 15, 470, 100, screen::kGold)
                       : nullptr;
     scene->schedule(
-        [session, markers, map, refresh_round, trace, rows, redraw, warning,
+        [session, markers, map, hints, refresh_round, trace, rows, redraw, warning,
          notice](float seconds) {
           const double effective_seconds = session->round.Advance(seconds);
           if (effective_seconds > 0) {
@@ -358,7 +356,8 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
                   effective_seconds, moved, stove.relocation);
               const bool visible = state != StoveCue::State::Hidden;
               warning->setVisible(visible);
-              notice->setVisible(visible);
+              notice->setVisible(true);
+              if (!visible) SetText(notice, "五料试做   ·   暂不结算");
               if (visible)
                 SetText(notice, state == StoveCue::State::Blocked
                                     ? "! 炉位受阻，等待让开" : "! 烤炉即将移位");
@@ -384,6 +383,11 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
               const bool contact = (dir.x && position.x == before.x) ||
                                    (dir.y && position.y == before.y);
               if (contact && !session->touching[i]) {
+                auto* hit = markers[i].impact;
+                hit->stopAllActions();
+                hit->setVisible(true);
+                hit->runAction(cocos2d::Sequence::create(
+                    cocos2d::DelayTime::create(0.12f), cocos2d::Hide::create(), nullptr));
                 auto* body = markers[i].body;
                 body->stopAllActions();
                 body->runAction(cocos2d::Sequence::create(
@@ -391,6 +395,12 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
                     cocos2d::ScaleTo::create(0.06f, 1.f), nullptr));
               }
               session->touching[i] = contact;
+              const auto target = HighlightCell(*map, position, session->facing[i]);
+              const int id = map->StationAt(target);
+              const int hand = session->hands.HeldItem(static_cast<Player>(i));
+              const auto hint = ActionHint(food, id, hand);
+              SetText(hints[i], hint.empty() ? "" :
+                      (i == 0 ? "P1  " : "P2  ") + hint);
               UpdateChef(markers[i], *map, position, session->facing[i],
                          session->cycles[i].Step(before, position));
             }

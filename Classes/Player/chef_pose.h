@@ -39,7 +39,6 @@ inline Cell FacingOffset(Facing facing) {
   return {0, 0};
 }
 
-// A target means the request can be sent, even if the station is busy.
 // Offset the carry slot from the direction arrow and player badge.
 inline PlayerPosition CarryPosition(PlayerPosition center, Facing facing) {
   const Cell dir = FacingOffset(facing);
@@ -51,6 +50,13 @@ inline PlayerPosition StationCenter(Cell cell) {
   return {(cell.x + 0.5f) * kTileSize, (cell.y + 0.5f) * kTileSize};
 }
 
+// Frame rows are ordered by Facing. The first column of each triplet is idle.
+inline int ChefFrame(bool first, Facing facing, float step) {
+  const int stride = step > 0.18f ? 1 : step < -0.18f ? 2 : 0;
+  return (first ? 0 : 12) + 3 * static_cast<int>(facing) + stride;
+}
+
+// A target means the request can be sent, even if the station is busy.
 inline Cell HighlightCell(const KitchenMap& map, PlayerPosition position,
                           Facing facing) {
   const Cell lane = InteractionCell(map, position, facing);

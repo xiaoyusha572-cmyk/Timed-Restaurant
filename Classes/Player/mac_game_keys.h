@@ -6,6 +6,7 @@
 #include "cocos2d.h"
 
 namespace kitchen {
+void FinishKitchenFrames();
 void ToggleKitchenFullscreen();
 void InstallGameKeys(
     cocos2d::Scene* scene,

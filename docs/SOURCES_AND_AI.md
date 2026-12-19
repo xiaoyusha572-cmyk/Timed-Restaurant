@@ -75,3 +75,5 @@ Codex 辅助审查及修改的文件、设计取舍、对照数据与人工复�
 双人擦肩修正（AI 辅助）：根据装盘台下方 D 键受阻实测，在 Player/player_motion.h 使用直径 16 的圆形身体投影限制接近，沿用地图足迹与逐轴扫掠。tests/player_motion_test.cpp 覆盖窄道擦肩、正面相遇、斜向接触和退让。
 
 持物与工位挂点（AI 辅助）。Player/chef_pose.h 计算棋盘局部坐标，kitchen_view.h/.cpp 由场景节点管理生命期，InputProbe.cpp 在交互、复位及地图重绘时同步。tests/chef_pose_test.cpp 检查四向偏移和边界格心。仅供定位的黄点由环境变量 KITCHEN_ANCHOR_PREVIEW 开启。
+
+A 视觉审查版基于 776b392。AI 参与角色矢量绘制、场景素材生成、选关及编辑器、交互提示、Mac 退出排查与回归验证。模块、原稿、分工和限制见 docs/A_ART_REVIEW.md。
