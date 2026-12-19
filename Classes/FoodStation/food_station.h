@@ -43,6 +43,8 @@ struct StationSnapshot {
     ProcessingStage processing;
     double progress; // 当前加工进度，范围为 0 到 1。
     RelocationStage relocation;
+    Ingredient supplied;
+    bool burnWarning;
 };
 
 struct InteractionRequest {

@@ -26,6 +26,7 @@ constexpr TimedProcess kSteamerProcess{
     Step::Steam, 4.0, 4.0, InteractionStatus::StartedSteaming,
     InteractionStatus::StillSteaming, ProcessingStage::Steaming
 };
+constexpr double kStoveWarningAfter = 5.0;
 
 const TimedProcess* TimedProcessFor(StationKind kind) {
     switch (kind) {
@@ -321,7 +322,8 @@ bool FoodStations::ReadStation(StationId id, StationSnapshot& snapshot) const {
         return false;
     }
     const auto& station = found->second;
-    snapshot = {station.kind, station.item, ProcessingStage::Idle, 0.0, RelocationStage::Fixed};
+    snapshot = {station.kind, station.item, ProcessingStage::Idle, 0.0,
+                RelocationStage::Fixed, station.supplied, false};
     if (station.relocationInterval > 0.0) {
         snapshot.relocation = RelocationStage::Waiting;
         if (station.moving) {
@@ -345,6 +347,8 @@ bool FoodStations::ReadStation(StationId id, StationSnapshot& snapshot) const {
             snapshot.processing = ProcessingStage::Burned;
         } else if (station.elapsed >= process->readyAfter) {
             snapshot.processing = ProcessingStage::Ready;
+            snapshot.burnWarning =
+                station.kind == StationKind::Stove && station.elapsed >= kStoveWarningAfter;
         } else {
             snapshot.processing = process->active;
         }

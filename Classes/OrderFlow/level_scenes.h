@@ -32,7 +32,7 @@ cocos2d::MenuItem* Button(cocos2d::Node* parent, const std::string& title,
                          const cocos2d::Color3B& fill,
                          const std::function<void()>& activate);
 void DrawLayout(cocos2d::Node* board, const ReviewLayout& layout, float tile,
-                bool show_spawns, bool night);
+                bool show_spawns, bool night, bool station_icons = false);
 const char* LevelTitle(const ReviewLevel& level);
 }  // namespace screen
 }  // namespace kitchen

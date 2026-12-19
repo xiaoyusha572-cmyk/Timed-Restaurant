@@ -98,7 +98,7 @@ const char* LevelTitle(const ReviewLevel& level) {
 
 // 地图缩略图和游戏共用同一份布局。文件从上往下写，场景坐标从下往上数。
 void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
-                bool show_spawns, bool night) {
+                bool show_spawns, bool night, bool station_icons) {
   auto* draw = DrawNode::create();
   board->addChild(draw);
   const bool preview = tile < 40;
@@ -158,7 +158,9 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
       // 预览显示工位编号，正式场景显示名称。
       const std::string name = preview && LayoutStationId(symbol)
           ? std::to_string(LayoutStationId(symbol)) : TileTitle(symbol);
-      Text(board, name, preview ? 13 : (symbol == '3' ? 14 : 18), center.x, center.y + 1, kInk);
+      const bool reserve_icon = station_icons && !spawn && symbol != 'S';
+      Text(board, name, preview ? 13 : (symbol == '3' ? 14 : 18),
+           center.x, center.y + (reserve_icon ? -14 : 1), kInk);
     }
   }
 }

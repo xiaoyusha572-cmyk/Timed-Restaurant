@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 
+#include "FoodStation/station_feedback.h"
 #include "Map/stove_route.h"
 #include "OrderFlow/kitchen_round.h"
 #include "OrderFlow/level_scenes.h"
@@ -136,6 +137,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
   std::function<void(Player)> interact;
   std::function<void()> refresh_round;
   std::function<void()> restart_round;
+  std::function<void(Key)> toggle_feedback;
   const auto leave_round = [trial]() {
     auto* director = cocos2d::Director::getInstance();
     if (trial) director->popScene();
@@ -189,7 +191,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       const Cell target = FindMarker(layout, 'T');
       if (target.x >= 0) layout[kReviewHeight - 1 - target.y][target.x] = '.';
       const float tile = kTileSize * board->getScale();
-      screen::DrawLayout(floor, layout, tile, false, night);
+      screen::DrawLayout(floor, layout, tile, false, night, true);
       DrawKitchenEdges(edges, *map);
       SyncStationAnchors(station_layer, *map);
       if (target.x < 0) return;
@@ -201,6 +203,17 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     redraw();
     const std::array<ChefView, 2> markers{{MakeChef(board, true),
                                           MakeChef(board, false)}};
+    const auto station_view = std::make_shared<StationFeedbackView>(
+        station_layer,
+        std::array<cocos2d::Node*, 2>{{markers[0].carry, markers[1].carry}},
+        std::array<cocos2d::Node*, 2>{{markers[0].body, markers[1].body}});
+    station_layer->setOnExitCallback([station_view]() { station_view->Audio().StopAll(); });
+    const auto refresh_stations = [session, station_view]() {
+      station_view->Audio().SetRoundStatus(session->round.Status());
+      station_view->Refresh(session->round.Stations(),
+                            {{session->hands.HeldItem(Player::One),
+                              session->hands.HeldItem(Player::Two)}});
+    };
     auto place_players = [markers, map, session]() {
       session->cycles = {};
       session->touching = {};
@@ -230,6 +243,21 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     left_orders->setVisible(false);
     right_orders->setVisible(false);
     screen::Text(scene, guide, 16, 480, 570, screen::kMint);
+    auto* feedback_controls = screen::Text(
+        scene, "M 音效：开   V 加工动画：开", 14, 480, 597, screen::kPaper);
+    toggle_feedback = [station_view, feedback_controls, refresh_stations](Key key) {
+      if (key == Key::KEY_M) {
+        auto& audio = station_view->Audio();
+        audio.SetMuted(!audio.IsMuted());
+        if (!audio.IsMuted()) audio.PlaySoundCheck();
+      } else {
+        station_view->SetEffects(!station_view->HasEffects());
+      }
+      SetText(feedback_controls, std::string("M 音效：") +
+          (station_view->Audio().IsMuted() ? "关" : "开") +
+          "   V 加工动画：" + (station_view->HasEffects() ? "开" : "关"));
+      refresh_stations();
+    };
     auto* stove_status = screen::Text(scene, " ", 16, 48, 100, screen::kGold, 0);
     auto* steam_status = screen::Text(scene, " ", 16, 292, 100, screen::kGold, 0);
     screen::Text(scene, trial ? "P  暂停或继续     R  重新开始游戏     Esc  返回编辑"
@@ -248,7 +276,8 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     auto* points = screen::Text(panel, " ", 21, 480, 391, screen::kInk);
     auto* details = screen::Text(panel, " ", 17, 480, 345, screen::kInk);
     refresh_round = [session, header, left_orders, right_orders, stove_status, steam_status,
-                     streak, served, panel, title, points, details]() {
+                     streak, served, panel, title, points, details, refresh_stations]() {
+      refresh_stations();
       const auto hud = session->round.GetHud();
       SetText(header, "剩余 " + SecondsText(hud.remainingSeconds) +
                       "   得分 " + std::to_string(hud.score) + "/" +
@@ -304,13 +333,17 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
           SetText(stove_status, "炉子加热中 " +
               std::to_string(static_cast<int>(stove.progress * 100.0)) + "%");
           break;
-        case ProcessingStage::Ready: SetText(stove_status, "炉子已熟，可以取出"); break;
+        case ProcessingStage::Ready:
+          SetText(stove_status, stove.burnWarning ? "即将烧焦，请取出"
+                                                 : "炉子已熟，可以取出");
+          break;
         case ProcessingStage::Burned: SetText(stove_status, "已烧焦，空手交互清理"); break;
         default: SetText(stove_status, "炉子空闲"); break;
       }
     };
-    restart_round = [session, place_players, rows, map, selected, redraw]() {
+    restart_round = [session, place_players, rows, map, selected, redraw, station_view]() {
       if (!session->round.Restart()) return;
+      station_view->Reset();
       session->cue = StoveCue{};
       *rows = selected.layout;
       *map = *LoadReviewLayout(*rows);
@@ -332,12 +365,14 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     screen::Button(panel, trial ? "返回编辑  Esc" : "返回选关  Esc",
                    600, 269, 206, screen::kMint, leave_round);
 
-    interact = [session, map, markers](Player player) {
+    interact = [session, map, markers, station_view](Player player) {
       const auto index = static_cast<unsigned>(player);
       const auto facing = session->facing[index];
       const Cell cell = InteractionCell(*map, session->positions[index], facing);
+      StationActionFeedback event;
       session->feedback[index] = InteractAt(
-          session->round, session->hands, player, *map, cell, facing);
+          session->round, session->hands, player, *map, cell, facing, &event);
+      station_view->Interact(index, event);
       markers[index].carry->setVisible(session->hands.HeldItem(player) != kEmptyHand);
     };
     auto* trace = std::getenv("KITCHEN_TRACE_LEFT")
@@ -345,24 +380,28 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
                       : nullptr;
     scene->schedule(
         [session, markers, map, refresh_round, trace, rows, redraw, warning,
-         notice](float seconds) {
+         notice, station_view](float seconds) {
           const double effective_seconds = session->round.Advance(seconds);
           if (effective_seconds > 0) {
             const auto& players = session->positions;
             auto& food = session->round.Stations();
             const bool moved = UpdateStove(food, *map, *rows, players);
+            bool move_warning = false;
             if (moved) redraw();
             StationSnapshot stove{};
             if (food.ReadStation(kStoveStation, stove)) {
               const auto state = session->cue.Advance(
                   effective_seconds, moved, stove.relocation);
               const bool visible = state != StoveCue::State::Hidden;
+              move_warning = state == StoveCue::State::Soon;
               warning->setVisible(visible);
               notice->setVisible(visible);
               if (visible)
                 SetText(notice, state == StoveCue::State::Blocked
                                     ? "! 炉位受阻，等待让开" : "! 烤炉即将移位");
             }
+            station_view->Audio().SetRoundStatus(session->round.Status());
+            station_view->Advance(effective_seconds, moved, move_warning);
             const auto next = MovePair(
                 *map, players,
                 {{session->input.Movement(Player::One),
@@ -403,9 +442,13 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     refresh_round();
   }
   auto set = [session, display, interact, show_motion, refresh_round,
-              restart_round, leave_round](Key key, bool down) {
+              restart_round, leave_round, toggle_feedback](Key key, bool down) {
     if (show_motion && !down && key == Key::KEY_ESCAPE) {
       leave_round();
+      return;
+    }
+    if (show_motion && !down && (key == Key::KEY_M || key == Key::KEY_V)) {
+      if (toggle_feedback) toggle_feedback(key);
       return;
     }
     if (show_motion && !down && (key == Key::KEY_P || key == Key::KEY_R)) {

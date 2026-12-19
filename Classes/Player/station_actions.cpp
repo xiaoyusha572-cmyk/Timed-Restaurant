@@ -86,7 +86,14 @@ std::string HeldName(const FoodStations& stations, int id) {
   const auto tag = " #" + std::to_string(id);
   if (const auto* plate = stations.GetPlate(id)) {
     const auto* recipe = RecognizeRecipe(*plate);
-    return (recipe ? recipe->name : "待组合餐盘") + tag;
+    if (recipe) return recipe->name + tag;
+    std::string name = "餐盘 ";
+    for (std::size_t i = 0; i < plate->size() && i < 2; ++i) {
+      if (i) name += "＋";
+      name += IngredientName((*plate)[i].ingredient);
+    }
+    if (plate->size() > 2) name += "…";
+    return name + tag;
   }
   const auto* food = stations.GetIngredient(id);
   if (!food) return "空";
@@ -103,17 +110,26 @@ std::string HeldName(const FoodStations& stations, int id) {
 
 // The handler runs synchronously. Only PlayerHands commits an accepted ID.
 std::string InteractAt(KitchenRound& round, PlayerHands& hands, Player player,
-                       const KitchenMap& map, Cell cell, Facing facing) {
+                       const KitchenMap& map, Cell cell, Facing facing,
+                       StationActionFeedback* event) {
   std::string feedback;
+  if (event) *event = {};
   auto handle = [&](const StationRequest& request) -> StationReply {
     const auto actor = static_cast<unsigned>(request.player);
+    if (event) event->station = request.station_id;
     if (request.station_id == kServeStation) {
       const auto result = round.SubmitHeldPlate(actor, request.held_item_id);
       feedback = DeliveryFeedback(result);
-      return {result.status == DeliveryStatus::Served, kEmptyHand};
+      const bool served = result.status == DeliveryStatus::Served;
+      if (event) event->accepted = served;
+      return {served, kEmptyHand};
     }
     const auto result = round.Stations().TryInteract(
         {actor, request.station_id, request.held_item_id});
+    if (event) {
+      event->status = result.status;
+      event->accepted = result.Accepted();
+    }
     feedback = StationFeedback(result.status, request.station_id);
     return {result.Accepted(), result.heldItem};
   };
