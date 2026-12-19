@@ -207,11 +207,11 @@ class EditorUI {
                           origin + Vec2(kCellSize - inset, kCellSize - inset),
                           Color4F(0.83f, 0.23f, 0.1f, 1));
       }
+      const auto destinations = editor_.PreviewMove(source_);
       for (int y = 0; y < kReviewHeight; ++y) {
         for (int x = 0; x < kReviewWidth; ++x) {
           if (editor_.Layout()[kReviewHeight - 1 - y][x] != '.') continue;
-          auto candidate = editor_;
-          const bool valid = candidate.MoveMarker(source_, {x, y}) && candidate.Build();
+          const bool valid = destinations[y][x];
           const Vec2 c((x + 0.5f) * kCellSize, (y + 0.5f) * kCellSize);
           const Color4F color = valid ? Color4F(0.05f, 0.5f, 0.35f, 0.85f)
                                       : Color4F(0.92f, 0.17f, 0.1f, 1);

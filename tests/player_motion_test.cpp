@@ -86,19 +86,35 @@ int main() {
   const std::array<PlayerPosition, 2> initial{{{60, 100}, {180, 100}}};
   const std::array<Direction, 2> inward{{{1, 0}, {-1, 0}}};
   auto pair = MovePair(*floor, initial, inward, 2);
-  assert(pair[0].x == 109 && pair[1].x == 131);
+  assert(pair[0].x == 112 && pair[1].x == 128);
   for (int i = 0; i < 120; ++i)
     pair = MovePair(*floor, pair, inward, 1.0f / 60);
-  assert(pair[0].x == 109 && pair[1].x == 131);
+  assert(pair[0].x == 112 && pair[1].x == 128);
   pair = MovePair(*floor, pair, {{{1, 0}, {0, 0}}}, 1);
-  assert(pair[0].x == 109 && pair[1].x == 131);
+  assert(pair[0].x == 112 && pair[1].x == 128);
   pair = MovePair(*floor, pair, {{{1, 0}, {1, 0}}}, 0.5f);
-  assert(pair[0].x == 149 && pair[1].x == 171);
+  assert(pair[0].x == 152 && pair[1].x == 168);
   pair = MovePair(*floor, {{{100, 180}, {100, 60}}},
                   {{{0, -1}, {0, 1}}}, 2);
-  assert(pair[0].y == 131 && pair[1].y == 109);
-  pair = MovePair(*floor, {{{60, 100}, {180, 122}}}, inward, 1);
+  assert(pair[0].y == 128 && pair[1].y == 112);
+  pair = MovePair(*floor, {{{60, 100}, {180, 116}}}, inward, 1);
   assert(pair[0].x == 140 && pair[1].x == 100);
-  pair = MovePair(*floor, {{{60, 100}, {180, 121}}}, inward, 1);
-  assert(pair[1].x - pair[0].x == 22);
+  pair = MovePair(*floor, {{{60, 100}, {180, 115}}}, inward, 1);
+  assert(std::abs(pair[1].x - pair[0].x - std::sqrt(31.f)) < 0.001f);
+
+  // Island corner: pass below a stationary chef without pushing them.
+  std::vector<int> tiles(36);
+  tiles[3 * 6 + 2] = -1;
+  tiles[5 * 6 + 3] = 9;
+  auto lane = KitchenMap::Create(6, 6, tiles, {{{0, 0}, {5, 5}}});
+  assert(lane);
+  pair = MovePair(*lane, {{{100, 170}, {122, 187}}},
+                  {{{1, 0}, {0, 0}}}, 0.5f);
+  assert(pair[0].x == 140 && pair[1].x == 122 && pair[1].y == 187);
+  pair = MovePair(*floor, {{{100, 170}, {122, 182}}},
+                  {{{1, 0}, {0, 0}}}, 0.5f);
+  assert(std::abs(pair[0].x - (122 - std::sqrt(112.f))) < 0.001f);
+  assert(pair[1].x == 122);
+  pair = MovePair(*floor, pair, {{{-1, 0}, {0, 0}}}, 0.25f);
+  assert(pair[0].x < 92 && pair[1].x == 122);
 }

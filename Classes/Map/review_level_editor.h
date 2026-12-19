@@ -1,6 +1,7 @@
 #ifndef TIMED_RESTAURANT_CLASSES_MAP_REVIEW_LEVEL_EDITOR_H_
 #define TIMED_RESTAURANT_CLASSES_MAP_REVIEW_LEVEL_EDITOR_H_
 
+#include <array>
 #include <istream>
 #include <ostream>
 #include <string>
@@ -55,6 +56,38 @@ class ReviewLevelEditor {
     target = source;
     source = '.';
     return true;
+  }
+
+  // Indexed by map coordinates [y][x], starting at the bottom left.
+  using Destinations = std::array<std::array<bool, kReviewWidth>, kReviewHeight>;
+
+  Destinations PreviewMove(Cell from) const {
+    Destinations result{};
+    if (!Contains(from)) return result;
+    // One-entry cache. Comparing the actual draft covers load, undo and
+    // reset without scattering invalidation flags across editing methods.
+    if (from == preview_source_ && layout_ == preview_layout_)
+      return preview_result_;
+
+    for (const auto& row : layout_) {
+      if (row.size() != kReviewWidth) return result;
+    }
+    auto draft = layout_;
+    char& source = draft[kReviewHeight - 1 - from.y][from.x];
+    if (source == '.' || source == '#') return result;
+    for (int y = 0; y < kReviewHeight; ++y) {
+      for (int x = 0; x < kReviewWidth; ++x) {
+        char& target = draft[kReviewHeight - 1 - y][x];
+        if (target != '.') continue;
+        std::swap(source, target);
+        result[y][x] = static_cast<bool>(LoadReviewLayout(draft));
+        std::swap(source, target);
+      }
+    }
+    preview_layout_ = layout_;
+    preview_source_ = from;
+    preview_result_ = result;
+    return result;
   }
 
   std::unique_ptr<KitchenMap> Build() const {
@@ -112,6 +145,9 @@ class ReviewLevelEditor {
   char& At(Cell cell) { return layout_[kReviewHeight - 1 - cell.y][cell.x]; }
 
   ReviewLayout layout_;
+  mutable Cell preview_source_{-1, -1};
+  mutable ReviewLayout preview_layout_{};
+  mutable Destinations preview_result_{};
 };
 }  // namespace kitchen
 

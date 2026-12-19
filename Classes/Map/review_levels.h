@@ -48,7 +48,8 @@ inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
         tiles.push_back(symbol == '#' ? -1 : 0);
       } else {
         // 老地图可以没有蒸锅和垃圾桶。放了就和其他工位一样检查能不能走到。
-        if (symbol == '4' || symbol == '8' || symbol == '5' || symbol == 'C') stations += symbol;
+        if (symbol == '4' || symbol == '8' || symbol == '5' || symbol == 'C')
+          stations += symbol;
         if (stations.find(symbol) == std::string::npos) return nullptr;
         tiles.push_back(LayoutStationId(symbol));
       }
@@ -60,13 +61,19 @@ inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
   if (!map) return nullptr;
 
   // Every station needs a reachable orthogonal approach from each spawn.
+  // Orthogonal movement is undirected. Spawns in the same component
+  // have identical approaches. A disconnected spawn must still be checked.
+  std::array<bool, kReviewWidth * kReviewHeight> visited{};
+  std::array<Cell, kReviewWidth * kReviewHeight> frontier;
   for (Cell spawn : spawns) {
-    std::array<bool, kReviewWidth * kReviewHeight> visited{};
+    if (visited[spawn.y * kReviewWidth + spawn.x]) continue;
     std::array<bool, 12> reachable{};
-    std::vector<Cell> frontier{spawn};
+    // Mark on enqueue: at most one entry per cell.
+    std::size_t tail = 0;
+    frontier[tail++] = spawn;
     visited[spawn.y * kReviewWidth + spawn.x] = true;
     constexpr Cell kOffsets[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-    for (std::size_t i = 0; i < frontier.size(); ++i) {
+    for (std::size_t i = 0; i < tail; ++i) {
       const Cell cell = frontier[i];
       for (Cell offset : kOffsets) {
         const Cell next{cell.x + offset.x, cell.y + offset.y};
@@ -76,7 +83,7 @@ inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
         const int index = next.y * kReviewWidth + next.x;
         if (map->Walkable(next) && !visited[index]) {
           visited[index] = true;
-          frontier.push_back(next);
+          frontier[tail++] = next;
         }
       }
     }

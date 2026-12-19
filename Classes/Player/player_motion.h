@@ -81,21 +81,25 @@ inline PlayerPosition MoveOnMap(const KitchenMap& map, PlayerPosition from,
 // limited, so a stationary chef cannot be pushed and either chef can retreat.
 inline void LimitApproach(float a, float b, float across, float& next_a,
                           float& next_b) {
-  constexpr float kSpacing = 2 * kFootRadius + 2;  // Include the badge rim.
-  if (std::abs(across) >= kSpacing) return;
+  // Only the bodies collide. Hats, direction arrows and wall clearance
+  // do not affect passing. Project the contact circle onto the swept axis.
+  constexpr float kBodyDiameter = 16.0f;
+  if (std::abs(across) >= kBodyDiameter) return;
   if (a > b) {
     LimitApproach(b, a, across, next_b, next_a);
     return;
   }
-  if (next_b - next_a >= kSpacing) return;
+  const float spacing = std::min(
+      b - a, std::sqrt(kBodyDiameter * kBodyDiameter - across * across));
+  if (next_b - next_a >= spacing) return;
   if (next_a <= a) {
-    next_b = next_a + kSpacing;
+    next_b = next_a + spacing;
   } else if (next_b >= b) {
-    next_a = next_b - kSpacing;
+    next_a = next_b - spacing;
   } else {
     const float share = (next_a - a) / ((next_a - a) + (b - next_b));
-    next_a = a + (b - a - kSpacing) * share;
-    next_b = next_a + kSpacing;
+    next_a = a + (b - a - spacing) * share;
+    next_b = next_a + spacing;
   }
 }
 

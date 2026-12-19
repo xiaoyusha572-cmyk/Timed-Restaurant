@@ -68,3 +68,8 @@ B 6ff6767。4 蒸锅、8 垃圾桶、7 炉子，T 是可走的备用炉位。
 2026-12-16：C 使用 Codex 辅助对接 B 的蒸制接口，涉及 Classes/OrderFlow 的菜谱、订单和界面，Classes/Player/InputProbe.cpp 的工位提示，Classes/Map 的可选工位和 tests/order_flow_contract.cpp。用 Windows 自动测试和 Cocos 模拟输入检查蒸制与出餐。
 
 C 使用 Codex 辅助合并 A 的动态炉位和厨师显示，调整 AppDelegate.cpp 的桌面窗口、界面提示和旧地图垃圾桶兼容处理。
+
+## A 模块 P0 优化（基于 b3614c6）
+Codex 辅助审查及修改的文件、设计取舍、对照数据与人工复验步骤见 A_P0_REVIEW.md。对话索引为“开始按照你说的优先完成P0的源码审查和优化”。保留原对话供期末提交，此索引不能替代完整记录。
+
+双人擦肩修正（AI 辅助）：根据装盘台下方 D 键受阻实测，在 Player/player_motion.h 使用直径 16 的圆形身体投影限制接近，沿用地图足迹与逐轴扫掠。tests/player_motion_test.cpp 覆盖窄道擦肩、正面相遇、斜向接触和退让。

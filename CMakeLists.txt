@@ -58,6 +58,8 @@ endif()
 list(APPEND GAME_SOURCE
      Classes/AppDelegate.cpp
      Classes/Player/InputProbe.cpp
+     Classes/Player/kitchen_view.cpp
+     Classes/Player/station_actions.cpp
      Classes/OrderFlow/level_scenes.cpp
      Classes/OrderFlow/level_editor_scene.cpp
      Classes/HelloWorldScene.cpp
@@ -65,6 +67,8 @@ list(APPEND GAME_SOURCE
      )
 list(APPEND GAME_HEADER
      Classes/AppDelegate.h
+     Classes/Player/kitchen_view.h
+     Classes/Player/station_actions.h
      Classes/HelloWorldScene.h
      Classes/OrderFlow/kitchen_round.h
      Classes/OrderFlow/level_scenes.h

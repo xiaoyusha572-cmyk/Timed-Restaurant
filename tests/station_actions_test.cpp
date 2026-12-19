@@ -1,0 +1,48 @@
+#include "Player/station_actions.h"
+
+#include <cassert>
+
+int main() {
+  using namespace kitchen;
+  for (const auto& level : ReviewLevels()) {
+    auto map = LoadReviewLayout(level.layout);
+    KitchenRound round;
+    assert(map && round.Start(KitchenOrders(true)));
+    assert(RegisterKitchenStations(round.Stations(), level.layout));
+    PlayerHands hands;
+    const auto one = Player::One;
+    const auto two = Player::Two;
+    auto use = [&](Player player, char marker) {
+      const Cell target = FindMarker(level.layout, marker);
+      const bool top = target.y == kReviewHeight - 1;
+      const Cell cell{target.x, target.y + (top ? -1 : 1)};
+      assert(map->Walkable(cell));
+      return InteractAt(round, hands, player, *map, cell,
+                        top ? Facing::Up : Facing::Down);
+    };
+    assert(use(one, 'C') == "已取走");
+    assert(use(two, '5') == "已取走");
+    const auto cucumber = hands.HeldItem(one);
+    const auto egg = hands.HeldItem(two);
+    assert(cucumber != egg && egg && cucumber);
+    assert(use(one, '6') == "已放好，再按一次切配");
+    assert(use(two, '6') == "工位已占用");
+    assert(hands.HeldItem(two) == egg && hands.HeldItem(one) == kEmptyHand);
+    assert(use(two, '8') == "已丢弃手里的物品");
+    assert(use(two, '6') == "切好了，可以取走");
+    assert(use(two, '6') == "已取走");
+    assert(hands.HeldItem(two) == cucumber);
+    assert(use(two, 'S') == "请先拿到餐盘");
+    assert(hands.HeldItem(two) == cucumber);
+    assert(use(two, '9') == "已装盘");
+    assert(use(one, '9') == "已取走");
+    const int plate = hands.HeldItem(one);
+    assert(plate && round.Stations().GetPlate(plate));
+    assert(use(one, 'S') == "做法不符，餐盘已保留");
+    assert(hands.HeldItem(one) == plate && round.Stations().GetPlate(plate));
+    assert(round.Restart());
+    hands.Reset();
+    assert(use(one, 'C') == "已取走");
+    assert(use(two, '5') == "已取走");
+  }
+}
