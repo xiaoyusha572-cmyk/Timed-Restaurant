@@ -8,6 +8,13 @@ int main() {
   auto map = KitchenMap::Create(3, 3, {0, 0, 0, 0, 7, 0, 0, 0, 0},
                                 {{{0, 1}, {2, 1}}});
   assert(map);
+  const PlayerPosition center{80, 60};
+  assert(CarryPosition(center, Facing::Left).x == 69);
+  assert(CarryPosition(center, Facing::Right).x == 91);
+  assert(CarryPosition(center, Facing::Up).y == 68);
+  assert(CarryPosition(center, Facing::Down).y == 52);
+  assert(StationCenter({0, 0}).x == 20);
+  assert(StationCenter({11, 5}).y == 220);
   const Cell stove{1, 1};
   const Cell none{-1, -1};
   assert(HighlightCell(*map, {30, 60}, Facing::Right) == stove);

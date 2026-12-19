@@ -17,11 +17,15 @@ struct ChefView {
   cocos2d::Node* target;
   cocos2d::Node* face;
   cocos2d::Node* shadow;
+  cocos2d::Node* carry;
 };
 
 ChefView MakeChef(cocos2d::Node* board, bool first);
 void UpdateChef(const ChefView& view, const KitchenMap& map,
                 PlayerPosition position, Facing facing, float step);
+// Borrowed nodes use board coordinates. Attach art at local (0, 0).
+void SyncStationAnchors(cocos2d::Node* layer, const KitchenMap& map);
+cocos2d::Node* StationAnchor(cocos2d::Node* layer, int id);
 void DrawKitchenEdges(cocos2d::Node* board, const KitchenMap& map);
 }  // namespace kitchen
 

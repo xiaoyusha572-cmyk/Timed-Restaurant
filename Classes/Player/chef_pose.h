@@ -40,6 +40,17 @@ inline Cell FacingOffset(Facing facing) {
 }
 
 // A target means the request can be sent, even if the station is busy.
+// Offset the carry slot from the direction arrow and player badge.
+inline PlayerPosition CarryPosition(PlayerPosition center, Facing facing) {
+  const Cell dir = FacingOffset(facing);
+  return {center.x + (dir.x ? 11.f * dir.x : 10.f),
+          center.y + (dir.y ? 8.f * dir.y : -8.f)};
+}
+
+inline PlayerPosition StationCenter(Cell cell) {
+  return {(cell.x + 0.5f) * kTileSize, (cell.y + 0.5f) * kTileSize};
+}
+
 inline Cell HighlightCell(const KitchenMap& map, PlayerPosition position,
                           Facing facing) {
   const Cell lane = InteractionCell(map, position, facing);

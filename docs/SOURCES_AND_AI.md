@@ -73,3 +73,5 @@ C 使用 Codex 辅助合并 A 的动态炉位和厨师显示，调整 AppDelegat
 Codex 辅助审查及修改的文件、设计取舍、对照数据与人工复验步骤见 A_P0_REVIEW.md。对话索引为“开始按照你说的优先完成P0的源码审查和优化”。保留原对话供期末提交，此索引不能替代完整记录。
 
 双人擦肩修正（AI 辅助）：根据装盘台下方 D 键受阻实测，在 Player/player_motion.h 使用直径 16 的圆形身体投影限制接近，沿用地图足迹与逐轴扫掠。tests/player_motion_test.cpp 覆盖窄道擦肩、正面相遇、斜向接触和退让。
+
+持物与工位挂点（AI 辅助）。Player/chef_pose.h 计算棋盘局部坐标，kitchen_view.h/.cpp 由场景节点管理生命期，InputProbe.cpp 在交互、复位及地图重绘时同步。tests/chef_pose_test.cpp 检查四向偏移和边界格心。仅供定位的黄点由环境变量 KITCHEN_ANCHOR_PREVIEW 开启。

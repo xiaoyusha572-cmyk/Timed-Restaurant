@@ -178,7 +178,9 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     warning->drawSegment({-4, 13}, {0, 9}, 1.2f, amber);
     warning->drawSegment({4, 13}, {0, 9}, 1.2f, amber);
     auto* notice = screen::Text(scene, " ", 15, 478, 100, screen::kGold);
-    auto redraw = [floor, edges, rows, map, board, night, warning, notice]() {
+    auto* station_layer = cocos2d::Node::create();
+    board->addChild(station_layer, -2);
+    auto redraw = [station_layer, floor, edges, rows, map, board, night, warning, notice]() {
       warning->setVisible(false);
       notice->setVisible(false);
       floor->removeAllChildren();
@@ -189,6 +191,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       const float tile = kTileSize * board->getScale();
       screen::DrawLayout(floor, layout, tile, false, night);
       DrawKitchenEdges(edges, *map);
+      SyncStationAnchors(station_layer, *map);
       if (target.x < 0) return;
       warning->setPosition((target.x + 0.5f) * kTileSize,
                            (target.y + 0.5f) * kTileSize);
@@ -202,6 +205,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       session->cycles = {};
       session->touching = {};
       for (unsigned i = 0; i < markers.size(); ++i) {
+        markers[i].carry->setVisible(false);
         const auto spawn = map->Spawn(i);
         session->positions[i] = {(spawn.x + 0.5f) * kTileSize,
                                  (spawn.y + 0.5f) * kTileSize};
@@ -328,12 +332,13 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     screen::Button(panel, trial ? "返回编辑  Esc" : "返回选关  Esc",
                    600, 269, 206, screen::kMint, leave_round);
 
-    interact = [session, map](Player player) {
+    interact = [session, map, markers](Player player) {
       const auto index = static_cast<unsigned>(player);
       const auto facing = session->facing[index];
       const Cell cell = InteractionCell(*map, session->positions[index], facing);
       session->feedback[index] = InteractAt(
           session->round, session->hands, player, *map, cell, facing);
+      markers[index].carry->setVisible(session->hands.HeldItem(player) != kEmptyHand);
     };
     auto* trace = std::getenv("KITCHEN_TRACE_LEFT")
                       ? screen::Text(scene, " ", 15, 470, 100, screen::kGold)

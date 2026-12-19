@@ -1,10 +1,47 @@
 #include "Player/kitchen_view.h"
 
+#include <cstdlib>
+
 #include "OrderFlow/level_scenes.h"
 #include "Player/chef_pose.h"
 #include "cocos2d.h"
 
 namespace kitchen {
+namespace {
+void AddPreview(cocos2d::Node* anchor, bool station) {
+  if (!std::getenv("KITCHEN_ANCHOR_PREVIEW")) return;
+  auto* dot = cocos2d::DrawNode::create();
+  anchor->addChild(dot);
+  const cocos2d::Vec2 point = station ? cocos2d::Vec2(0, 13) : cocos2d::Vec2::ZERO;
+  dot->drawSolidCircle(point, station ? 2 : 4, 0, 20, {0.15f, 0.17f, 0.2f, 1});
+  dot->drawSolidCircle(point, station ? 1.4f : 3, 0, 20, {1, 0.83f, 0.17f, 1});
+}
+}  // namespace
+
+cocos2d::Node* StationAnchor(cocos2d::Node* layer, int id) {
+  return layer && id > 0 ? layer->getChildByTag(id) : nullptr;
+}
+
+void SyncStationAnchors(cocos2d::Node* layer, const KitchenMap& map) {
+  // The layer owns one persistent node per ID, including across redraws.
+  for (auto* node : layer->getChildren()) node->setVisible(false);
+  for (int y = 0; y < map.Height(); ++y) {
+    for (int x = 0; x < map.Width(); ++x) {
+      const int id = map.StationAt({x, y});
+      if (!id) continue;
+      auto* node = StationAnchor(layer, id);
+      if (!node) {
+        node = cocos2d::Node::create();
+        layer->addChild(node, 0, id);
+        AddPreview(node, true);
+      }
+      const auto center = StationCenter({x, y});
+      node->setPosition(center.x, center.y);
+      node->setVisible(true);
+    }
+  }
+}
+
 ChefView MakeChef(cocos2d::Node* board, bool first) {
   using cocos2d::Color4F;
   using cocos2d::DrawNode;
@@ -79,11 +116,17 @@ ChefView MakeChef(cocos2d::Node* board, bool first) {
     target->drawSolidRect({edge - 1, -r}, {edge + 1, r}, coat);
   }
   target->setVisible(false);
-  return {body, arrow, shoe(-4), shoe(4), target, face, shadow};
+  auto* carry = cocos2d::Node::create();
+  board->addChild(carry, 1);
+  carry->setVisible(false);
+  AddPreview(carry, false);
+  return {body, arrow, shoe(-4), shoe(4), target, face, shadow, carry};
 }
 
 void UpdateChef(const ChefView& view, const KitchenMap& map,
                 PlayerPosition position, Facing facing, float step) {
+  const auto carry = CarryPosition(position, facing);
+  view.carry->setPosition(carry.x, carry.y);
   view.body->setPosition(position.x, position.y);
   const Cell direction = FacingOffset(facing);
   view.face->setVisible(facing != Facing::Up);
