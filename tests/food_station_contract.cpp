@@ -329,6 +329,10 @@ void CheckRelocation(FoodStations& kitchen, OrderFlow& orders) {
     const auto ready = kitchen.TryInteract({0, 7, kNoFoodItem});
     Require(ready.status == InteractionStatus::Taken && ready.heldItem == meat.heldItem,
         "the same food can be taken after its stove moves and finishes cooking");
+    const auto* cooked = kitchen.GetIngredient(ready.heldItem);
+    Require(cooked && cooked->contributions.processing.size() == 1 &&
+        cooked->contributions.processing.front().playerIndex == 0,
+        "relocation preserves the original player's heating credit");
     kitchen.Advance(orders.Advance(1.0));
     Require(kitchen.BeginRelocation(7), "the next interval schedules another move");
     kitchen.Reset();
@@ -337,6 +341,106 @@ void CheckRelocation(FoodStations& kitchen, OrderFlow& orders) {
         !kitchen.BeginRelocation(7), "restart clears work in flight and resets its timer");
     kitchen.Advance(2.0);
     Require(kitchen.BeginRelocation(7), "restart retains the configured interval");
+}
+
+struct MenuIngredient {
+    StationId supply;
+    Ingredient ingredient;
+    std::vector<Step> steps;
+};
+
+ItemId PrepareMenuIngredient(FoodStations& kitchen, unsigned player,
+                             const MenuIngredient& ingredient) {
+    if (ingredient.steps.front() != Step::Chop) {
+        const auto result = kitchen.TryInteract({player, ingredient.supply, kNoFoodItem});
+        Require(result.status == InteractionStatus::Supplied, "menu supply has the requested food");
+        return result.heldItem;
+    }
+    return ChopFromSupply(kitchen, player, ingredient.supply);
+}
+
+void CheckMenuDish(FoodStations& kitchen, const std::vector<MenuIngredient>& ingredients) {
+    kitchen.Reset();
+    for (std::size_t i = 0; i < ingredients.size(); ++i) {
+        const auto player = static_cast<unsigned>(i % 2);
+        const auto& ingredient = ingredients[i];
+        auto item = PrepareMenuIngredient(kitchen, player, ingredient);
+        const auto lastStep = ingredient.steps.back();
+        if (lastStep == Step::Heat || lastStep == Step::Steam) {
+            const auto station = lastStep == Step::Heat ? 7 : kSteamer;
+            const auto started = lastStep == Step::Heat ? InteractionStatus::StartedHeating
+                                                       : InteractionStatus::StartedSteaming;
+            Require(kitchen.TryInteract({player, station, item}).status == started,
+                "menu ingredient starts the specified thermal step");
+            kitchen.Advance(lastStep == Step::Heat ? 3.0 : 4.0);
+            const auto finished = kitchen.TryInteract({player, station, kNoFoodItem});
+            Require(finished.status == InteractionStatus::Taken && finished.heldItem == item,
+                "the same ingredient comes out prepared");
+        }
+        Require(kitchen.TryInteract({player, 9, item}).status == InteractionStatus::Plated,
+            "each prepared ingredient enters the shared plate");
+        Require(kitchen.TryInteract({player, 9, item}).status == InteractionStatus::InvalidHand,
+            "the consumed ingredient cannot be added again");
+    }
+    const auto picked = kitchen.TryInteract({0, 9, kNoFoodItem});
+    const auto* plate = kitchen.GetPlate(picked.heldItem);
+    Require(plate && plate->size() == ingredients.size(),
+        "each portion is added to the shared plate exactly once");
+    for (std::size_t i = 0; i < ingredients.size(); ++i) {
+        const auto& food = plate->at(i);
+        const auto& expected = ingredients[i];
+        const auto player = static_cast<int>(i % 2);
+        Require(food.ingredient == expected.ingredient && food.state == IngredientState::Prepared &&
+            food.steps == expected.steps && food.contributions.suppliedBy == player &&
+            food.contributions.processing.size() == expected.steps.size() &&
+            food.contributions.platedBy == player,
+            "each portion keeps its own supply, processing and first plating credit");
+        for (std::size_t j = 0; j < expected.steps.size(); ++j) {
+            Require(food.contributions.processing[j].step == expected.steps[j] &&
+                food.contributions.processing[j].playerIndex == i % 2,
+                "each completed step belongs to its actual player");
+        }
+    }
+}
+
+void CheckContributionHandoff(FoodStations& kitchen) {
+    kitchen.Reset();
+    const auto supplied = kitchen.TryInteract({0, 2, kNoFoodItem});
+    const auto item = supplied.heldItem;
+    Require(supplied.Accepted() &&
+        kitchen.TryInteract({0, 9, item}).status == InteractionStatus::InvalidItem &&
+        kitchen.GetIngredient(item)->contributions.platedBy == kNoContributor &&
+        kitchen.TryInteract({0, kCuttingBoard, item}).status == InteractionStatus::PlacedForChopping &&
+        kitchen.TryInteract({1, kCuttingBoard, kNoFoodItem}).status == InteractionStatus::Chopped &&
+        kitchen.TryInteract({1, kCuttingBoard, kNoFoodItem}).heldItem == item,
+        "P1 supplies and places the eggplant while P2 does the chopping");
+    Require(kitchen.TryInteract({1, kSteamer, item}).status == InteractionStatus::StartedSteaming &&
+        kitchen.TryInteract({0, kSteamer, kNoFoodItem}).status == InteractionStatus::StillSteaming &&
+        kitchen.GetIngredient(item)->contributions.processing.size() == 1,
+        "steam credit is pending while an early pickup is rejected");
+    kitchen.Advance(4.0);
+    Require(kitchen.TryInteract({0, kSteamer, kNoFoodItem}).heldItem == item &&
+        kitchen.TryInteract({1, kSteamer, kNoFoodItem}).status == InteractionStatus::StationEmpty &&
+        kitchen.TryInteract({0, 9, item}).status == InteractionStatus::Plated,
+        "P1 takes the finished item and the second pickup cannot duplicate it");
+    const auto picked = kitchen.TryInteract({1, 9, kNoFoodItem});
+    const auto plateId = picked.heldItem;
+    const auto* plate = kitchen.GetPlate(plateId);
+    Require(plate && plate->size() == 1 &&
+        plate->front().contributions.suppliedBy == 0 &&
+        plate->front().contributions.processing.size() == 2 &&
+        plate->front().contributions.processing[0].playerIndex == 1 &&
+        plate->front().contributions.processing[1].playerIndex == 1 &&
+        plate->front().contributions.platedBy == 0,
+        "the supply, actual chop, steam starter and assembler keep separate ownership");
+    Require(kitchen.TryInteract({1, 9, plateId}).status == InteractionStatus::PlatePlaced &&
+        kitchen.TryInteract({1, 9, kNoFoodItem}).heldItem == plateId &&
+        kitchen.GetPlate(plateId)->front().contributions.platedBy == 0,
+        "returning and taking the plate does not claim the assembly credit");
+    Require(kitchen.TryInteract({1, kWasteBin, plateId}).status == InteractionStatus::Discarded &&
+        !kitchen.GetPlate(plateId) &&
+        !kitchen.ConsumeServedPlate(1, plateId),
+        "discarded plate and contributions are no longer available for delivery");
 }
 
 } // namespace
@@ -371,4 +475,21 @@ int main() {
     CheckSteamingAndMixedPlate(kitchen, orders);
     kitchen.Reset();
     CheckRelocation(kitchen, orders);
+
+    FoodStations menu;
+    Require(menu.AddMenuSupplyStation(1) && menu.AddMenuSupplyStation(2) &&
+        menu.AddMenuSupplyStation(3) && menu.AddMenuSupplyStation(5) &&
+        menu.AddMenuSupplyStation(11) && !menu.AddMenuSupplyStation(4) &&
+        !menu.AddMenuSupplyStation(11) && menu.AddStation(kCuttingBoard, StationKind::CuttingBoard) &&
+        menu.AddStation(kSteamer, StationKind::Steamer) && menu.AddStation(7, StationKind::Stove) &&
+        menu.AddStation(kWasteBin, StationKind::WasteBin) && menu.AddStation(9, StationKind::Plating),
+        "register all five menu supplies without claiming another station's ID");
+    CheckMenuDish(menu, {{1, Ingredient::Ribs, {Step::Heat}}});
+    CheckMenuDish(menu, {{2, Ingredient::Eggplant, {Step::Chop, Step::Heat}}});
+    CheckMenuDish(menu, {{3, Ingredient::Kabocha, {Step::Chop, Step::Steam}}});
+    CheckMenuDish(menu, {{2, Ingredient::Eggplant, {Step::Chop, Step::Steam}},
+                         {1, Ingredient::Ribs, {Step::Steam}}});
+    CheckMenuDish(menu, {{5, Ingredient::CenturyEgg, {Step::Chop}},
+                         {11, Ingredient::Cucumber, {Step::Chop}}});
+    CheckContributionHandoff(menu);
 }

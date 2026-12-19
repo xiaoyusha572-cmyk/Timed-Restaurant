@@ -6,6 +6,22 @@
 
 namespace kitchen {
 
+inline RoundConfig KitchenOrders(bool has_steamer) {
+  RoundConfig config{
+      150.0, 75,
+      {{"grilled-meat", 70.0}, {"roasted-tomato", 95.0},
+       {"garden-salad", 100.0}},
+      {{35.0, {"grilled-meat", 65.0}},
+       {55.0, {"roasted-tomato", 75.0}},
+       {75.0, {"garden-salad", 70.0}}}};
+  // 旧存档里没有蒸锅，别给玩家发做不了的订单。
+  if (has_steamer) {
+    config.orders.push_back({"steamed-tomato", 85.0});
+    config.scheduledOrders.push_back({100.0, {"steamed-tomato", 50.0}});
+  }
+  return config;
+}
+
 // 联调场景用同一局状态来推进订单和工位。
 class KitchenRound {
  public:
@@ -16,6 +32,7 @@ class KitchenRound {
   }
 
   double Advance(double elapsed_seconds) {
+    // 蒸锅和移位都在工位里计时，每帧只传一次实际走过的秒数。
     const double effective_seconds = flow_.Advance(elapsed_seconds);
     stations_.Advance(effective_seconds);
     return effective_seconds;

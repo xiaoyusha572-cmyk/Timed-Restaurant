@@ -164,7 +164,7 @@ cocos2d::Scene* CreateLevelMenu() {
   }
   Text(scene, "P1   WASD 移动 · E 交互          P2   方向键移动 · 右 Shift 交互",
        18, 480, 96, kPaper);
-  Text(scene, "每局 150 秒   /   目标 75 分", 16, 480, 57, kMint);
+  Text(scene, "每局 150 秒   /   总分 75 分          F11  切换全屏", 16, 480, 57, kMint);
   auto* keys = EventListenerKeyboard::create();
   keys->onKeyReleased = [start](EventKeyboard::KeyCode key, Event*) {
     if (key == EventKeyboard::KeyCode::KEY_1) start(0);

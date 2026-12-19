@@ -64,3 +64,7 @@ Map/stove_route.h 和 tests/stove_route_test.cpp。基于 C 4a2cf0e 增量套用
 B 6ff6767。4 蒸锅、8 垃圾桶、7 炉子，T 是可走的备用炉位。
 每 12 个有效秒尝试交换 7/T，受阻后下一有效帧重试。两种布局分别做
 可达性校验。旧版不含 4、8、T 的存档保留固定炉子。
+
+2026-12-16：C 使用 Codex 辅助对接 B 的蒸制接口，涉及 Classes/OrderFlow 的菜谱、订单和界面，Classes/Player/InputProbe.cpp 的工位提示，Classes/Map 的可选工位和 tests/order_flow_contract.cpp。用 Windows 自动测试和 Cocos 模拟输入检查蒸制与出餐。
+
+C 使用 Codex 辅助合并 A 的动态炉位和厨师显示，调整 AppDelegate.cpp 的桌面窗口、界面提示和旧地图垃圾桶兼容处理。
