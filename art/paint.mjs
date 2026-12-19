@@ -86,3 +86,26 @@ for(let i=1;i<=11;i++){
  signs.push(s+box(8,57,84,32,7,'#fff5dd'));
 }
 atlas('signs',11,1,signs,160);
+
+// Noon station surrounds. Central opening stays clear for animated objects.
+function surround(supply) {
+  const frame = supply ? '#bb733a' : '#bd6957';
+  const edge = supply ? '#ffd285' : '#ffb8a7';
+  let s=box(4,6,93,93,11,'#68311f42')+box(2,2,95,93,10,frame,'#803e2b');
+  s+=box(3,1,93,86,10,edge,'#984932')+box(6,3,87,78,8,'#ffedc4');
+  s+=box(13,7,74,56,5,'#915636','#ad6445');
+  for(const x of [5,87]){
+    s+=box(x,10,7,52,3,frame);
+    for(let y=11;y<59;y+=8)s+=box(x,y,7,5,2,edge);
+  }
+  if(supply){
+    for(let x=8;x<=86;x+=10)s+=box(x,65,8,23,2,'#d59146','#aa602f');
+  }else{
+    s+=box(5,61,89,26,4,'#e4927e','#a95340');
+    s+=box(9,64,81,3,1,'#ffc8a8');
+  }
+  s+=box(5,68,89,25,7,'#fff3d9','#a5613d');
+  for(const x of [10,89])s+=e(x,80,1.7,1.7,'#d4984e');
+  return s;
+}
+atlas('surrounds',2,1,[surround(true),surround(false)],256);

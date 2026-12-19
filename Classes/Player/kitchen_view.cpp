@@ -55,17 +55,23 @@ ChefView MakeChef(cocos2d::Node* board, bool first) {
   board->addChild(shadow, -1);
   shadow->drawSolidCircle({0, 0}, 9, 0, 24, Color4F(0.18f, 0.09f, 0.12f, 0.28f));
   shadow->setScaleY(0.42f);
-  auto* pose = cocos2d::Sprite::create("atelier/chefs.png");
+  cocos2d::Sprite* shoes[2]{};
+  auto* pose = cocos2d::Sprite::create("atelier/portraits.png");
   if (pose) {
     body->addChild(pose);
-    pose->setScale(27.f / (pose->getTexture()->getContentSize().width / 6));
-    pose->setPosition(0, 2);
+    pose->setScale(40.f / (pose->getTexture()->getContentSize().width / 3));
+    pose->setAnchorPoint({0.5f, 1.f});
+    for (auto& shoe : shoes) {
+      shoe = cocos2d::Sprite::createWithTexture(pose->getTexture());
+      shoe->setScale(pose->getScale());
+      body->addChild(shoe, -1);
+    }
   } else {
     body->drawSolidCircle({0, 0}, 8, 0, 20, coat);
   }
   auto* pin = DrawNode::create();
   body->addChild(pin, 2);
-  pin->setPosition(-7, 12);
+  pin->setPosition(-12, 20);
   if (first) {
     pin->drawSolidCircle({0,0}, 5, 0, 24, coat);
   } else {
@@ -99,7 +105,7 @@ ChefView MakeChef(cocos2d::Node* board, bool first) {
   board->addChild(carry, 1);
   carry->setVisible(false);
   AddPreview(carry, false);
-  return {body, arrow, pose, first, impact, target, shadow, carry};
+  return {body, arrow, pose, {shoes[0], shoes[1]}, first, impact, target, shadow, carry};
 }
 
 void UpdateChef(const ChefView& view, const KitchenMap& map,
@@ -110,11 +116,34 @@ void UpdateChef(const ChefView& view, const KitchenMap& map,
   const Cell direction = FacingOffset(facing);
   if (view.pose) {
     const auto size = view.pose->getTexture()->getContentSize();
-    const auto w = size.width / 6, h = size.height / 4;
+    // Rows identify the cook. Columns are front, profile and back.
+    const float unit = size.width / 1536.f;
+    const int row = view.first ? 0 : 1;
+    const int column = facing == Facing::Down ? 0 : facing == Facing::Up ? 2 : 1;
+    const bool left = facing == Facing::Left;
     const int frame = ChefFrame(view.first, facing, step);
+    const float seam = view.first ? 454.f : 456.f;
+    const float top = row * 512.f;
+    const float center = column == 0 ? 280.f : column == 1 ? 766.f : 1256.f;
     if (view.pose->getTag() != frame) {
-      view.pose->setTextureRect({(frame%6)*w, (frame/6)*h, w, h});
+      view.pose->setTextureRect({(center - 150) * unit, top * unit,
+                                 300 * unit, seam * unit});
+      view.pose->setFlippedX(left);
       view.pose->setTag(frame);
+      for (int i = 0; i < 2; ++i) {
+        auto* shoe = view.shoes[i];
+        const float x = column == 1 ? center - 64 : center + (i - 1) * 76;
+        shoe->setTextureRect({x * unit, (top + seam - 18) * unit,
+                              (column == 1 ? 128 : 76) * unit, (529 - seam) * unit});
+        shoe->setFlippedX(left);
+      }
+    }
+    const float lift = std::abs(step);
+    view.pose->setPosition(0, 29 + lift);
+    for (int i = 0; i < 2; ++i) {
+      const float sign = i ? 1.f : -1.f;
+      const float x = column == 1 ? sign * step * 3.f : sign * 2.97f;
+      view.shoes[i]->setPosition(x, -8.0f + lift + sign * step);
     }
   }
   view.shadow->setPosition(position.x, position.y - 9);
@@ -123,7 +152,7 @@ void UpdateChef(const ChefView& view, const KitchenMap& map,
   view.impact->setRotation(angle);
   view.body->setRotation(2 * step);
   view.arrow->setRotation(angle - 2 * step);
-  view.arrow->setPositionY(facing == Facing::Up ? 6 : 0);
+  view.arrow->setPositionY(facing == Facing::Up ? 18 : 0);
   const Cell cell = HighlightCell(map, position, facing);
   view.target->setVisible(map.Contains(cell));
   view.target->setPosition((cell.x + 0.5f) * kTileSize,

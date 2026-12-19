@@ -48,9 +48,26 @@ int main() {
     assert(hands.HeldItem(two) == cucumber);
     assert(use(two, '9') == "已装盘");
     assert(event.station == 9 && event.accepted && event.status == InteractionStatus::Plated);
+    // Leave P2's plate on 9 while P1 prepares a separate plate on 12.
+    assert(use(one, '5') == "已取走");
+    assert(use(one, '6') == "已放好，再按一次切配");
+    assert(use(one, '6') == "切好了，可以取走");
+    assert(use(one, '6') == "已取走");
+    assert(use(one, 'P') == "已装盘" && event.station == 12);
+    assert(use(two, 'P') == "已取走");
+    const int other = hands.HeldItem(two);
+    assert(use(two, '9') == "工位已占用");
+    assert(hands.HeldItem(two) == other);
     assert(use(one, '9') == "已取走");
     const int plate = hands.HeldItem(one);
-    assert(plate && round.Stations().GetPlate(plate));
+    assert(plate && other && plate != other);
+    const auto* a = stations.GetPlate(plate);
+    const auto* b = stations.GetPlate(other);
+    assert(a && b && a->size() == 1 && b->size() == 1);
+    assert(a->front().ingredient == Ingredient::Cucumber);
+    assert(b->front().ingredient == Ingredient::CenturyEgg);
+    assert(a->front().contributions.platedBy == 1);
+    assert(b->front().contributions.platedBy == 0);
     assert(use(one, 'S') == "做法不符，餐盘已保留");
     assert(event.station == 10 && !event.accepted);
     assert(hands.HeldItem(one) == plate && round.Stations().GetPlate(plate));

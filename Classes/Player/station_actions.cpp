@@ -76,6 +76,9 @@ bool RegisterKitchenStations(FoodStations& stations, const ReviewLayout& rows) {
       !stations.AddStation(kStoveStation, StationKind::Stove) ||
       !stations.AddStation(9, StationKind::Plating))
     return false;
+  if (FindMarker(rows, 'P').x >= 0 &&
+      !stations.AddStation(kSecondPlatingId, StationKind::Plating))
+    return false;
   return FindMarker(rows, 'T').x < 0 ||
          stations.EnableRelocation(kStoveStation, kStoveInterval);
 }

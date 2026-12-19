@@ -79,3 +79,9 @@ Codex 辅助审查及修改的文件、设计取舍、对照数据与人工复�
 A 视觉审查版基于 776b392。AI 参与角色矢量绘制、场景素材生成、选关及编辑器、交互提示、Mac 退出排查与回归验证。模块、原稿、分工和限制见 docs/A_ART_REVIEW.md。
 
 A+B 联调。AI 协助整合 d7f4fba 和 cc62cbc，处理 InputProbe.cpp、level_scenes.cpp 的显示冲突与 Mac 按键映射，核对移炉前后挂点。验收范围见 A_ART_REVIEW.md。
+
+### A · 中央岛台午市二轮
+依据团队暖色厨房草稿，使用 OpenAI 图像生成辅助制作 Resources/atelier 内的 noon.png（日间地面）、island.png（岛台）、noon_trim.png（窗框与边柜）。工位底座由 art/paint.mjs 输出 surrounds.svg，再导出 surrounds.png。level_scenes.cpp 负责布局和分层，InputProbe.cpp 保留夜间边缘绘制。工位状态、食材与音效沿用 B 的实现。
+
+### A · 手绘双厨试版
+Resources/atelier/portraits.png 由 OpenAI 图像生成辅助制作，按两行三列排列，每行从左到右为正面、侧面、背面。kitchen_view.cpp 复用侧面镜像，按实际行走步幅调节鞋子和身体位置。场景节点持有精灵，ChefView 仅借用，关卡退出时随场景释放。原碰撞体、工位判定和持物坐标不变。

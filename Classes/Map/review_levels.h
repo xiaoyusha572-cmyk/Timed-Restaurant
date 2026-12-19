@@ -15,8 +15,11 @@ constexpr int kReviewWidth = 12;
 constexpr int kReviewHeight = 6;
 using ReviewLayout = std::array<std::string, kReviewHeight>;
 
+constexpr int kSecondPlatingId = 12;
+
 // A/B are player spawns. Multi-digit station IDs occupy one cell too.
 inline int LayoutStationId(char marker) {
+  if (marker == 'P') return kSecondPlatingId;
   if (marker == 'S') return 10;
   if (marker == 'C') return 11;
   return marker >= '1' && marker <= '9' ? marker - '0' : 0;
@@ -59,7 +62,8 @@ inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
         tiles.push_back(symbol == '#' ? -1 : 0);
       } else {
         // 老地图可以没有蒸锅和垃圾桶。放了就和其他工位一样检查能不能走到。
-        if (symbol == '4' || symbol == '8' || symbol == '5' || symbol == 'C')
+        if (symbol == '4' || symbol == '8' || symbol == '5' ||
+            symbol == 'C' || symbol == 'P')
           stations += symbol;
         if (stations.find(symbol) == std::string::npos) return nullptr;
         tiles.push_back(LayoutStationId(symbol));
@@ -78,7 +82,7 @@ inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
   std::array<Cell, kReviewWidth * kReviewHeight> frontier;
   for (Cell spawn : spawns) {
     if (visited[spawn.y * kReviewWidth + spawn.x]) continue;
-    std::array<bool, 12> reachable{};
+    std::array<bool, kSecondPlatingId + 1> reachable{};
     // Mark on enqueue: at most one entry per cell.
     std::size_t tail = 0;
     frontier[tail++] = spawn;
@@ -140,12 +144,12 @@ inline const std::array<ReviewLevel, 2>& ReviewLevels() {
   static const std::array<ReviewLevel, 2> levels{{
       {"island",
        "Central Island",
-       {{"5.3..4..9.S.", "............", ".6..####....", "....####..7.",
+       {{"5.3.P4..9.S.", "............", ".6..####....", "....####..7.",
          "..A......B..", ".2.C8..T.1.."}}},
       {"corridors",
        "Offset Passage",
        {{"2.3.5#.4.9.S", ".....#......", ".6...#....7.", "..A.....B...",
-         ".....#......", "C.8..#..1.T."}}},
+         ".....#......", "C.8.P#..1.T."}}},
   }};
   return levels;
 }

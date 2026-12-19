@@ -14,6 +14,7 @@ struct ChefView {
   cocos2d::Node* body;
   cocos2d::Node* arrow;
   cocos2d::Sprite* pose;
+  cocos2d::Sprite* shoes[2];
   bool first;
   cocos2d::Node* impact;
   cocos2d::Node* target;

@@ -28,8 +28,22 @@ int main() {
     ReviewLevelEditor editor(level);
     std::stringstream file;
     assert(editor.Save(file));
-    for (char marker : std::string("AB123456789SCT"))
+    for (char marker : std::string("AB123456789SCTP"))
       CheckMoves(editor, FindMarker(level.layout, marker));
+    const Cell pad = FindMarker(level.layout, 'P');
+    assert(editor.Build()->StationAt(pad) == 12);
+    auto duplicate = level.layout;
+    duplicate[1][1] = 'P';
+    assert(!LoadReviewLayout(duplicate));
+    ReviewLevelEditor moved(level);
+    assert(moved.MoveMarker(pad, {1, 4}));
+    std::stringstream saved;
+    assert(moved.Save(saved) && moved.Load(saved));
+    assert(moved.Build()->StationAt({1, 4}) == 12);
+    assert(moved.Build()->Walkable(pad));
+    auto legacy = level.layout;
+    legacy[kReviewHeight - 1 - pad.y][pad.x] = '.';
+    assert(LoadReviewLayout(legacy));
     CheckMoves(editor, {-1, 0});
     const Cell board = FindMarker(level.layout, '6');
     CheckMoves(editor, board);

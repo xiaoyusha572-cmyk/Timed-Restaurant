@@ -36,38 +36,30 @@ struct SessionState {
   std::array<std::string, 2> feedback;
   KitchenRound round;
   std::array<bool, 2> touching{};
-  bool letters = false;
   int last_key = -1;
   std::array<std::string, 2> last{{"-", "-"}};
   std::array<unsigned, 2> presses{};
 
   bool ApplyKey(Key key, bool down) {
     last_key = static_cast<int>(key);
-    if (key == Key::KEY_TAB && down) {
-      letters = !letters;
-      input.ClearPlayer(Player::Two);
-      return false;
-    }
-    // Both P2 layouts use the same actions. P1 never changes bindings.
     struct Binding {
-      Key standard;
-      Key alternate;
+      Key key;
       Player player;
       Action action;
     };
     static const Binding bindings[] = {
-        {Key::KEY_A, Key::KEY_A, Player::One, Action::Left},
-        {Key::KEY_D, Key::KEY_D, Player::One, Action::Right},
-        {Key::KEY_W, Key::KEY_W, Player::One, Action::Up},
-        {Key::KEY_S, Key::KEY_S, Player::One, Action::Down},
-        {Key::KEY_E, Key::KEY_E, Player::One, Action::Interact},
-        {Key::KEY_LEFT_ARROW, Key::KEY_J, Player::Two, Action::Left},
-        {Key::KEY_RIGHT_ARROW, Key::KEY_L, Player::Two, Action::Right},
-        {Key::KEY_UP_ARROW, Key::KEY_I, Player::Two, Action::Up},
-        {Key::KEY_DOWN_ARROW, Key::KEY_K, Player::Two, Action::Down},
-        {Key::KEY_RIGHT_SHIFT, Key::KEY_U, Player::Two, Action::Interact}};
+        {Key::KEY_A, Player::One, Action::Left},
+        {Key::KEY_D, Player::One, Action::Right},
+        {Key::KEY_W, Player::One, Action::Up},
+        {Key::KEY_S, Player::One, Action::Down},
+        {Key::KEY_E, Player::One, Action::Interact},
+        {Key::KEY_LEFT_ARROW, Player::Two, Action::Left},
+        {Key::KEY_RIGHT_ARROW, Player::Two, Action::Right},
+        {Key::KEY_UP_ARROW, Player::Two, Action::Up},
+        {Key::KEY_DOWN_ARROW, Player::Two, Action::Down},
+        {Key::KEY_SLASH, Player::Two, Action::Interact}};
     for (const auto& b : bindings) {
-      if ((letters ? b.alternate : b.standard) != key) continue;
+      if (b.key != key) continue;
       static const char* names[] = {"Left", "Right", "Up", "Down", "Interact"};
       if (down)
         last[static_cast<unsigned>(b.player)] =
@@ -126,11 +118,11 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
               std::to_string(session->presses[i]) + " last: " + session->last[i] +
               "\n";
     }
-    text += session->letters ? "P2: I J K L + U" : "P2: Arrows + Right Shift";
+    text += "P2: 方向键 + /";
     if (show_motion) {
-      label->setString(text + "  |  P1: WASD + E  |  Tab 切换 P2 键位");
+      label->setString(text + "  |  P1: WASD + E");
     } else {
-      label->setString(text + " | Tab: switch | key " +
+      label->setString(text + " | key " +
                        std::to_string(session->last_key));
     }
   };
@@ -193,7 +185,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       if (target.x >= 0) layout[kReviewHeight - 1 - target.y][target.x] = '.';
       const float tile = kTileSize * board->getScale();
       screen::DrawLayout(floor, layout, tile, false, night, true);
-      DrawKitchenEdges(edges, *map);
+      if (night) DrawKitchenEdges(edges, *map);
       SyncStationAnchors(station_layer, *map);
       if (target.x < 0) return;
       warning->setPosition((target.x + 0.5f) * kTileSize,
@@ -238,7 +230,8 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     right_orders->setVisible(false);
     notice->setVisible(true);
     SetText(notice, "五料试做   ·   暂不结算");
-    screen::Panel(scene, 355, 562, 250, 27, screen::kInk);
+    screen::Panel(scene, 355, 562, 250, 27,
+                  night ? screen::kInk : cocos2d::Color3B(118, 61, 45));
     auto* feedback_controls = screen::Text(
         scene, "M 音效：开   V 加工动画：开", 14, 480, 575, screen::kPaper);
     toggle_feedback = [station_view, feedback_controls, refresh_stations](Key key) {

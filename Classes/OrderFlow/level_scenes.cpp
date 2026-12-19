@@ -39,7 +39,8 @@ const char* TileTitle(char tile) {
     case '6': return "砧板";
     case '7': return "烤炉";
     case '8': return "垃圾桶";
-    case '9': return "装盘";
+    case '9': return "装盘 A";
+    case 'P': return "装盘 B";
     case 'T': return "炉位";
     case 'S': return "出餐";
     case 'A': return "P1";
@@ -122,16 +123,33 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
                 bool show_spawns, bool night, bool station_icons) {
   const bool mini = tile < 40;
   const float w = tile * kReviewWidth, h = tile * kReviewHeight;
-  if (!Art(board, "atelier/floors.png", {w/2, h/2}, {w, h}, 1, 2, night))
-    Panel(board, 0, 0, w, h, kPaper);
-  // Switch back to individual cabinet tiles as soon as the island is edited.
+  const auto center = Vec2(w/2, h/2);
+  auto* floor = night ? Art(board, "atelier/floors.png", center, {w,h}, 1, 2, 1)
+                      : Art(board, "atelier/noon.png", center, {w,h});
+  if (!floor) Panel(board, 0, 0, w, h, kPaper);
+  // Keep the light and cabinet contact shadows below all selectable objects.
+  if (!night) {
+    auto* shade = DrawNode::create();
+    board->addChild(shade);
+    for (int k = 1; k <= 8; ++k) {
+      const float depth = k * tile * 0.035f;
+      shade->drawSolidRect({0, h - depth}, {w, h}, {0.38f,0.16f,0.08f,0.027f});
+    }
+  }
+  // If the footprint is edited, render only the remaining solid tiles.
   const bool island = !night && layout[2].compare(4, 4, "####") == 0 &&
                       layout[3].compare(4, 4, "####") == 0;
   if (island) {
-    // Fill the footprint behind the transparent upper edge of the tablecloth.
-    Panel(board, 4*tile, 2*tile, 4*tile, 2*tile, Color3B(183, 102, 74));
-    Panel(board, 4*tile+2, 2*tile+2, 4*tile-4, 2*tile-4, Color3B(255, 194, 163));
-    Art(board, "atelier/island.png", {6*tile, 3*tile}, {4*tile, 2*tile});
+    auto* shade = DrawNode::create();
+    board->addChild(shade);
+    for (int k = 1; k <= 8; ++k) {
+      const float d = tile * k * 0.025f;
+      shade->drawSolidRect({4*tile + d*0.35f, 2*tile - d},
+                           {8*tile + d*0.75f, 4*tile - d},
+                           {0.36f,0.15f,0.08f,0.05f});
+    }
+    if (!Art(board, "atelier/island.png", center, {4*tile, 2*tile}))
+      Panel(board, 4*tile, 2*tile, 4*tile, 2*tile, Color3B(183, 102, 74));
   }
   auto* grid = DrawNode::create();
   board->addChild(grid);
@@ -154,9 +172,9 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
       }
       if (symbol == 'A' || symbol == 'B') {
         if (show_spawns) {
-          const float side = tile * 0.85f;
-          Art(board, "atelier/chefs.png", c, {side, side}, 6, 4,
-              symbol == 'A' ? 9 : 21);
+          const float side = tile * 0.96f;
+          Art(board, "atelier/portraits.png", c, {side, side}, 3, 2,
+              symbol == 'A' ? 0 : 3);
           const float r = tile * 0.15f;
           const Vec2 pin(c.x - tile*0.28f, c.y + tile*0.26f);
           auto* badge = DrawNode::create();
@@ -182,16 +200,19 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
       // Live stations own their icons. Keep A's signs in menus and at the
       // serving point, which has no FoodStations renderer.
       if (station_icons && symbol != 'S') {
-        const float left_edge = x*tile + 3, bottom_edge = y*tile + 3;
-        Panel(board, left_edge, bottom_edge, tile-6, tile-6, Color3B(142, 83, 60));
-        Panel(board, left_edge+2, bottom_edge+3, tile-10, tile-11,
-              IsSupplyMarker(symbol) ? Color3B(210,226,173) : Color3B(255,219,164));
+        const bool supply = IsSupplyMarker(symbol);
+        if (night || !Art(board, "atelier/surrounds.png", c, {tile,tile},
+                          2, 1, supply ? 0 : 1)) {
+          Panel(board, x*tile+3, y*tile+3, tile-6, tile-6, Color3B(142, 83, 60));
+          Panel(board, x*tile+5, y*tile+6, tile-10, tile-11,
+                supply ? Color3B(210,226,173) : Color3B(255,219,164));
+        }
         Text(board, TileTitle(symbol), id == 3 ? 13 : 15, c.x, c.y-tile*0.31f, kInk);
         continue;
       }
       const float side = tile * 0.95f;
       const bool drawn = Art(board, "atelier/signs.png", c, {side, side},
-                             11, 1, id-1) != nullptr;
+                             11, 1, id == kSecondPlatingId ? 8 : id - 1) != nullptr;
       Text(board, mini ? std::to_string(id) : TileTitle(symbol),
            mini ? 10 : (id == 3 ? 13 : 15), c.x,
            c.y - (drawn ? side * 0.23f : 0.f), kInk);
@@ -207,6 +228,12 @@ void KitchenBackdrop(Node* scene, bool night, bool editor) {
   scene->addChild(frame, -6);
   const float y = editor ? 138 : 120;
   Panel(frame, 40, y - 7, 880, 446, rim);
+  if (!night && !editor) {
+    Art(frame, "atelier/noon_trim.png", {24,336}, {48,432}, 3, 1, 0, 1);
+    Art(frame, "atelier/noon_trim.png", {936,336}, {48,432}, 3, 1, 1, 1);
+    Art(frame, "atelier/walls.png", {480,612}, {960,120}, 1, 2, 0);
+    return;
+  }
   auto* trim = DrawNode::create();
   frame->addChild(trim);
   for (float x : {21.f, 939.f}) {
@@ -221,7 +248,6 @@ void KitchenBackdrop(Node* scene, bool night, bool editor) {
   }
   if (!editor) {
     Art(frame, "atelier/walls.png", {480, 612}, {960, 120}, 1, 2, night);
-
   } else {
     Panel(frame, 40, 644, 880, 52, night ? Color3B(73, 51, 82)
                                         : Color3B(126, 62, 53));
@@ -304,7 +330,7 @@ cocos2d::Scene* CreateLevelMenu() {
   scene->getEventDispatcher()->addEventListenerWithSceneGraphPriority(hover, scene);
   Text(scene, "← → 选关       回车 开始       E 编辑       1 / 2 快速进入",
        15, 480, 53, kGold);
-  Text(scene, "P1   WASD + E        P2   方向键 + 右 Shift        Tab 切换为 IJKL + U",
+  Text(scene, "P1   WASD + E        P2   方向键 + /",
        15, 480, 24, kPaper);
   auto* keys = EventListenerKeyboard::create();
   keys->onKeyReleased = [select, selected, open](EventKeyboard::KeyCode key, Event*) {
