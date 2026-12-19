@@ -26,6 +26,11 @@ const char* IngredientName(Ingredient ingredient) {
     case Ingredient::Meat: return "Meat";
     case Ingredient::Tomato: return "Tomato";
     case Ingredient::Lettuce: return "Lettuce";
+    case Ingredient::Ribs: return "排骨";
+    case Ingredient::Eggplant: return "茄子";
+    case Ingredient::Kabocha: return "贝贝南瓜";
+    case Ingredient::CenturyEgg: return "皮蛋";
+    case Ingredient::Cucumber: return "黄瓜";
     }
     return "Unknown ingredient";
 }
