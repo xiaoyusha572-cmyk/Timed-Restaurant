@@ -3,7 +3,7 @@
 #include <deque>
 #include "OrderFlow/order_sounds.h"
 #include "OrderFlow/level_scenes.h"
-#include "OrderFlow/order_flow.h"
+#include "OrderFlow/order_alerts.h"
 
 namespace kitchen {
 namespace screen {
@@ -17,6 +17,7 @@ class RoundHud {
   RoundHud(cocos2d::Scene* scene, const ReviewLevel& level, bool trial);
   void Bind(std::function<void()> toggle, std::function<void()> restart,
             std::function<void()> leave);
+  void BindVolume(std::function<void(int)> apply);
   bool HandleKey(Key key);
   void Refresh(const HudSnapshot& hud);
   void TickFeedback(float seconds);
@@ -41,6 +42,7 @@ class RoundHud {
   void Play(const std::string& cue);
   void StopCues();
   void SetVolume(int value);
+  void ToggleMute();
   void Reset();
   void Finish(const HudSnapshot& hud);
 
@@ -62,9 +64,10 @@ class RoundHud {
   cocos2d::Label* volumeText_;
   OrderSounds sounds_;
   float bonusDelay_ = 0;
-  int volume_ = 60;
+  std::function<void(int)> applyVolume_;
+  int volume_ = 80;
   double timeLeft_ = 0, lastReject_ = 0;
-  std::size_t announced_ = 0;
+  OrderAlerts alerts_;
   int lastSecond_ = -1;
   long long lastScore_ = 0;
 };

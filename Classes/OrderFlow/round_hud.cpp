@@ -140,7 +140,7 @@ void DrawLevelRecord(Node* card, const ReviewLevel& level, Color3B accent) {
 RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
     : bestKey_(BestKey(level)), trial_(trial),
       taught_(trial) {
-  volume_ = UserDefault::getInstance()->getIntegerForKey(kVolume, 60);
+  volume_ = UserDefault::getInstance()->getIntegerForKey(kVolume, 80);
   volume_ = std::max(0, std::min(100, volume_));
   root_ = Node::create();
   scene->addChild(root_, 15);
@@ -205,14 +205,14 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
   pause_ = Sheet(root_, 620, 474, "已暂停");
   Text(pause_, "订单、加工、移炉和连单计时都已暂停", 19, 480, 498, green);
   Text(pause_, "P1   WASD + E      P2   方向键 + /", 17, 480, 464, brown);
-  Text(pause_, "F11 切换全屏", 16, 480, 436, brown);
+  Text(pause_, "← → 调节音量     M 静音 / 恢复     F11 全屏", 16, 480, 436, brown);
   Box(pause_, 240, 347, 480, 66, {255, 229, 186});
   volumeText_ = Text(pause_, " ", 17, 262, 380, brown, 0);
   SetVolume(volume_);
   Button(pause_, "－", 465, 381, 55, cream, [this] { SetVolume(volume_ - 20); });
   Button(pause_, "＋", 532, 381, 55, cream, [this] { SetVolume(volume_ + 20); });
   Button(pause_, "静音 / 恢复", 634, 381, 122, kMint, [this] {
-    SetVolume(volume_ ? 0 : UserDefault::getInstance()->getIntegerForKey("kitchen.order.previous", 60));
+    ToggleMute();
   });
   Text(pause_, "星级目标    " + StarGoals(), 16, 480, 168, cocoa);
   Button(pause_, "继续游戏  P", 363, 305, 210, kGold, [this] { HandleKey(Key::KEY_P); });
@@ -273,6 +273,10 @@ void RoundHud::ShowBook(bool visible) {
 }
 
 bool RoundHud::HandleKey(Key key) {
+  if (key == Key::KEY_M) {
+    ToggleMute();
+    return true;
+  }
   if (!taught_) {
     if (key == Key::KEY_ENTER || key == Key::KEY_ESCAPE || key == Key::KEY_P) {
       taught_ = true;
@@ -319,17 +323,28 @@ void RoundHud::StopCues() {
   sounds_.Stop();
 }
 
+void RoundHud::BindVolume(std::function<void(int)> apply) {
+  applyVolume_ = std::move(apply);
+  applyVolume_(volume_);
+}
+
+void RoundHud::ToggleMute() {
+  const int previous = UserDefault::getInstance()->getIntegerForKey("kitchen.order.previous", 80);
+  SetVolume(volume_ ? 0 : (previous > 0 ? previous : 80));
+}
+
 void RoundHud::SetVolume(int value) {
   value = std::max(0, std::min(100, value));
-  volumeText_->setString(value ? "订单音效   " + std::to_string(value) + "%" : "订单音效   已静音");
+  volumeText_->setString(value ? "游戏音量   " + std::to_string(value) + "%" : "游戏音量   已静音");
   if (volume_ == value) return;
   StopCues();
   auto* prefs = UserDefault::getInstance();
   if (!value) prefs->setIntegerForKey("kitchen.order.previous", volume_);
   volume_ = value;
+  if (applyVolume_) applyVolume_(volume_);
   prefs->setIntegerForKey(kVolume, volume_);
   prefs->flush();
-  Play("tick");
+  Play("volume");
 }
 
 void RoundHud::Interaction(unsigned player, const std::string& message,
@@ -375,7 +390,7 @@ void RoundHud::Reset() {
     messageLeft_[i] = 0;
     message_[i]->setString(" ");
   }
-  announced_ = 0;
+  alerts_ = OrderAlerts{};
   lastReject_ = 0;
   rewardLeft_ = 0;
   reward_->setVisible(false);
@@ -496,16 +511,14 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
   if (!paused_ && hud.status == RoundStatus::Paused) StopCues();
   paused_ = hud.status == RoundStatus::Paused;
   timeLeft_ = hud.remainingSeconds;
-  if (taught_ && hud.status == RoundStatus::Running && hud.orders.size() > announced_) {
-    Play("new");
-    announced_ = hud.orders.size();
+  if (taught_) {
+    if (const auto* cue = alerts_.Update(hud)) Play(cue);
   }
   pause_->setVisible(taught_ && paused_ && !book_->isVisible());
   for (auto* button : {pauseButton_, bookButton_})
     button->setEnabled(hud.status == RoundStatus::Running);
   const int sec = static_cast<int>(std::ceil(hud.remainingSeconds));
   if (sec != lastSecond_) {
-    if (sec > 0 && sec <= 3 && !paused_) Play("tick");
     lastSecond_ = sec;
     char time[20];
     std::snprintf(time, sizeof(time), "%02d:%02d", sec/60, sec%60);
@@ -572,7 +585,6 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
         pending_.emplace_back("成功出餐  " + order.recipe.name + "  " +
                               std::to_string(order.recipe.points) + " 分", green);
       } else {
-        Play("expired");
         pending_.emplace_back("已超时  " + order.recipe.name, red);
       }
     }
@@ -608,16 +620,16 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
     if (ticket.node->getPosition() != dest && !ticket.node->getNumberOfRunningActions())
       ticket.node->runAction(MoveTo::create(.2f, dest));
     if (ticket.retiredAt >= 0) continue;
-    const float ratio = static_cast<float>(order.remainingSeconds / order.timeLimit);
+    const double left = TicketSeconds(order, hud);
+    const float ratio = static_cast<float>(left / order.timeLimit);
     const Color3B tint = ratio <= .1f ? red : ratio <= .3f ? orange : green;
     ticket.fill->setScaleX(ratio);
     ticket.fill->setColor(tint);
     ticket.clock->setVisible(ratio <= .1f);
-    const double left = order.remainingSeconds;
     ticket.warning->setVisible(left <= 15);
     ticket.glow->setVisible(left > 3 || std::fmod(3 - left, .5) < .25);
     ticket.seconds->setColor(tint);
-    Fit(ticket.seconds, std::to_string(static_cast<int>(std::ceil(order.remainingSeconds))) + " 秒", 47);
+    Fit(ticket.seconds, std::to_string(static_cast<int>(std::ceil(left))) + " 秒", 47);
   }
 }
 

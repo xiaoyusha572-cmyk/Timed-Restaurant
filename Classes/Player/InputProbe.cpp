@@ -109,7 +109,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
   std::function<void(Player)> interact;
   std::function<void()> refresh_round;
   std::function<void()> restart_round;
-  std::function<void(Key)> toggle_feedback;
+  std::function<void()> toggle_effects;
   const auto leave_round = [trial]() {
     auto* director = cocos2d::Director::getInstance();
     if (trial) director->popScene();
@@ -215,19 +215,21 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     auto* shortcuts = screen::Text(scene, trial ? "R  重新开始游戏    Esc  返回编辑"
                               : "R  重新开始游戏    Esc  返回选关",
                  15, 912, 100, screen::kMint, 1);
-    auto* feedback_controls = screen::Text(
-        scene, "M 工位音效：开   V 加工动画：开", 15, 174, 100, screen::kPaper);
-    toggle_feedback = [station_view, feedback_controls, refresh_stations](Key key) {
-      if (key == Key::KEY_M) {
-        auto& audio = station_view->Audio();
-        audio.SetMuted(!audio.IsMuted());
-        if (!audio.IsMuted()) audio.PlaySoundCheck();
-      } else {
-        station_view->SetEffects(!station_view->HasEffects());
-      }
-      SetText(feedback_controls, std::string("M 工位音效：") +
+    auto* feedback_controls = screen::Text(scene, " ", 15, 174, 100, screen::kPaper);
+    // 操作提示和声音都跟随同一个音量，按 M 与点击静音不会各响一次。
+    const auto show_settings = [station_view, feedback_controls]() {
+      SetText(feedback_controls, std::string("M 音效：") +
           (station_view->Audio().IsMuted() ? "关" : "开") +
           "   V 加工动画：" + (station_view->HasEffects() ? "开" : "关"));
+    };
+    hud->BindVolume([station_view, show_settings](int value) {
+      station_view->Audio().SetVolume(value / 100.f);
+      station_view->Audio().SetMuted(value == 0);
+      show_settings();
+    });
+    toggle_effects = [station_view, show_settings, refresh_stations]() {
+      station_view->SetEffects(!station_view->HasEffects());
+      show_settings();
       refresh_stations();
     };
     auto* view = hud.get();
@@ -273,10 +275,10 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       station_view->Interact(index, event);
       // Other transfers already have a one-shot in StationFeedbackView.
       if (event.accepted && event.status == InteractionStatus::StartedHeating) {
-        station_view->Audio().PlayOneShot("player/oven_slide.ogg", 0.68f);
+        station_view->Audio().PlayOneShot("player/oven_slide.wav", 0.68f);
       } else if (event.accepted &&
                  event.status == InteractionStatus::StartedSteaming) {
-        station_view->Audio().PlayOneShot("player/steamer_drop.ogg", 0.78f);
+        station_view->Audio().PlayOneShot("player/steamer_drop.wav", 0.78f);
       }
       sync_sign(event.station);
       session->chefs[index]->Interact(
@@ -322,7 +324,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
             station_view->Audio().SetRoundStatus(session->round.Status());
             station_view->Advance(effective_seconds, moved, move_warning);
             if (session->movement_cues.EnteredBlockedStove(stove_blocked)) {
-              station_view->Audio().PlayOneShot("player/blocked.ogg", 0.67f);
+              station_view->Audio().PlayOneShot("player/blocked.wav", 0.67f);
             }
             const float dt = static_cast<float>(effective_seconds);
             const auto directions = session->controls.Advance(*map, dt);
@@ -330,13 +332,13 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
             using Sound = MovementCues::Sound;
             switch (session->movement_cues.Advance(players, next, directions, dt)) {
               case Sound::Step:
-                station_view->Audio().PlayOneShot("player/step.ogg", 0.80f);
+                station_view->Audio().PlayOneShot("player/step.wav", 0.80f);
                 break;
               case Sound::Bump:
-                station_view->Audio().PlayOneShot("player/bump.ogg", 0.88f);
+                station_view->Audio().PlayOneShot("player/bump.wav", 0.88f);
                 break;
               case Sound::Wall:
-                station_view->Audio().PlayOneShot("player/wall.ogg", 0.81f);
+                station_view->Audio().PlayOneShot("player/wall.wav", 0.81f);
                 break;
               case Sound::None:
                 break;
@@ -372,9 +374,9 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
         "kitchen_round");
     refresh_round();
   }
-  auto set = [session, display, interact, show_motion, refresh_round, hud, toggle_feedback](Key key, bool down) {
-    if (!down && toggle_feedback && (key == Key::KEY_M || key == Key::KEY_V)) {
-      toggle_feedback(key);
+  auto set = [session, display, interact, show_motion, refresh_round, hud, toggle_effects](Key key, bool down) {
+    if (!down && toggle_effects && key == Key::KEY_V) {
+      toggle_effects();
       return;
     }
     if (hud && !down && hud->HandleKey(key)) return;

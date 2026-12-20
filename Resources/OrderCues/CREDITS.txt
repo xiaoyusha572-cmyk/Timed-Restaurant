@@ -1,8 +1,8 @@
 限时餐厅 · 订单和菜单提示音
 
-new、serve、expired、tick、close 沿用原项目的同名 MP3，解码为单声道 44.1 kHz、16 位 PCM WAV。
+new、serve、expired、tick 沿用原项目的同名 MP3，解码为单声道 44.1 kHz、16 位 PCM WAV。原声提高 4 dB，保留原有时长和音色。
 
-以下六个 WAV 选自 Kenney 的 Interface Sounds 1.0，已统一格式和音量。
+以下 WAV 选自 Kenney 的 Interface Sounds 1.0，已统一格式和音量。
 来源 https://github.com/Calinou/kenney-interface-sounds
 许可 CC0，原许可文本见 Kenney-License.txt。
 
@@ -12,3 +12,9 @@ book.wav      open_001
 back.wav      close_001
 pause.wav     toggle_001
 resume.wav    toggle_002
+warning.wav   question_002（A2，订单临期）
+volume.wav    select_004（A3，调节游戏音量）
+close.wav     glass_004（B1，重叠四次并衰减，保留铃声尾音）
+
+player 和 workstation 下的 WAV 由对应目录的项目音效转为单声道并调整响度。
+workstation/take.wav 与 put.wav 使用带通滤波的噪声和音量包络制作，分别用于拿起和放下。

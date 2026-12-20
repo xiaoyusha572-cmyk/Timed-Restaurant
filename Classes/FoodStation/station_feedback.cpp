@@ -6,32 +6,9 @@
 
 #include "Player/kitchen_view.h"
 #include "Player/station_actions.h"
-#include "cocos2d.h"
-#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32
-#include <mmsystem.h>
-#else
-#include "audio/include/AudioEngine.h"
-#endif
 
 namespace kitchen {
 namespace {
-#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32
-// Match the order cues on Windows: bundled OpenAL requires VC110.
-struct AudioEngine {
-  static bool Send(const std::wstring& command) {
-    return mciSendStringW(command.c_str(), nullptr, 0, nullptr) == 0;
-  }
-  static std::wstring Alias(int id) { return L"station_" + std::to_wstring(id); }
-  static void stop(int id) { Send(L"close " + Alias(id)); }
-  static void pause(int id) { Send(L"pause " + Alias(id)); }
-  static void resume(int id) { Send(L"resume " + Alias(id)); }
-  static void setVolume(int id, float v) {
-    Send(L"setaudio " + Alias(id) + L" volume to " + std::to_wstring(int(v * 1000)));
-  }
-};
-#else
-using cocos2d::AudioEngine;
-#endif
 using cocos2d::Color4F;
 using cocos2d::DrawNode;
 using cocos2d::Node;
@@ -49,18 +26,18 @@ constexpr float kLoopVolume = 0.34f;
 constexpr double kTakeSeconds = 0.16;
 constexpr double kPlateSeconds = 0.15;
 
-// The Cocos2d-x 4.0 Windows back end decodes Vorbis and MP3.
-constexpr char kTake[] = "workstation/take.ogg";
-constexpr char kChop[] = "workstation/chop.ogg";
-constexpr char kPlate[] = "workstation/plate.ogg";
-constexpr char kReject[] = "workstation/reject.ogg";
-constexpr char kDiscard[] = "workstation/discard.ogg";
-constexpr char kReady[] = "workstation/ready.ogg";
-constexpr char kAlert[] = "workstation/alert.ogg";
-constexpr char kBurn[] = "workstation/burn.ogg";
-constexpr char kMove[] = "workstation/move.ogg";
-constexpr char kHeatLoop[] = "workstation/heat.ogg";
-constexpr char kSteamLoop[] = "workstation/steam.ogg";
+constexpr char kTake[] = "workstation/take.wav";
+constexpr char kPut[] = "workstation/put.wav";
+constexpr char kChop[] = "workstation/chop.wav";
+constexpr char kPlate[] = "workstation/plate.wav";
+constexpr char kReject[] = "workstation/reject.wav";
+constexpr char kDiscard[] = "workstation/discard.wav";
+constexpr char kReady[] = "workstation/ready.wav";
+constexpr char kAlert[] = "workstation/alert.wav";
+constexpr char kBurn[] = "workstation/burn.wav";
+constexpr char kMove[] = "workstation/move.wav";
+constexpr char kHeatLoop[] = "workstation/heat.wav";
+constexpr char kSteamLoop[] = "workstation/steam.wav";
 
 void Ellipse(DrawNode& draw, Vec2 center, float x, float y,
              const Color4F& color) {
@@ -410,35 +387,6 @@ void DrawStation(DrawNode& draw, DrawNode& overlay, const StationSnapshot& s,
   }
 }
 
-int Play(const std::string& file, float volume, bool loop) {
-  if (!cocos2d::FileUtils::getInstance()->isFileExist(file)) return -1;
-#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32
-  static int serial = 0;
-  const int id = ++serial;
-  const auto alias = AudioEngine::Alias(id);
-  const auto path = cocos2d::FileUtils::getInstance()->fullPathForFilename(file + ".mp3");
-  const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, nullptr, 0);
-  if (length < 2 || path.find('"') != std::string::npos) return -1;
-  std::wstring wide(length, 0);
-  if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, &wide[0], length)) return -1;
-  wide.pop_back();
-  if (!AudioEngine::Send(L"open \"" + wide + L"\" type mpegvideo alias " + alias)) return -1;
-  AudioEngine::setVolume(id, volume);
-  if (AudioEngine::Send(L"play " + alias + (loop ? L" repeat" : L""))) return id;
-  AudioEngine::stop(id);
-  return -1;
-#else
-  static cocos2d::AudioProfile profile;
-  profile.name = "kitchen-feedback";
-  profile.maxInstances = 6;
-  return AudioEngine::play2d(file, loop, volume, &profile);
-#endif
-}
-
-void Stop(int& handle) {
-  if (handle >= 0) AudioEngine::stop(handle);
-  handle = -1;
-}
 }  // namespace
 
 StationFeedbackView::StationFeedbackView(
@@ -600,7 +548,7 @@ void StationFeedbackView::Interact(unsigned player, const StationActionFeedback&
     case InteractionStatus::PlacedForChopping:
     case InteractionStatus::IngredientPlaced:
     case InteractionStatus::ReturnedToSupply:
-    case InteractionStatus::PlatePlaced: audio_.PlayOneShot(kTake, 0.65f); break;
+    case InteractionStatus::PlatePlaced: audio_.PlayOneShot(kPut, 0.65f); break;
     default: break;
   }
 }
@@ -635,51 +583,46 @@ void StationFeedbackView::Reset() {
 KitchenAudio::~KitchenAudio() { StopAll(); }
 
 void KitchenAudio::SyncLoop(StationId channel, const char* resource) {
-  auto found = loops_.find(channel);
   if (!resource) {
-    if (found == loops_.end()) return;
-    Stop(found->second);
-    loops_.erase(found);
-  } else if (found == loops_.end() && !muted_ && status_ == RoundStatus::Running) {
-    loops_.emplace(channel, Play(resource, volume_ * kLoopVolume, true));
+    loops_.erase(channel);
+    return;
   }
+  if (muted_ || volume_ <= 0 || status_ != RoundStatus::Running || loops_.count(channel)) return;
+  if (!cocos2d::FileUtils::getInstance()->isFileExist(resource)) return;
+  loops_[channel].Play(resource, static_cast<int>(volume_ * kLoopVolume * 100), true);
 }
 
 void KitchenAudio::SetRoundStatus(RoundStatus status) {
   if (status_ == status) return;
   status_ = status;
   if (status == RoundStatus::Paused) {
-    for (auto& entry : voices_) Stop(entry.second.id);
-    for (const auto& entry : loops_) {
-      if (entry.second >= 0) AudioEngine::pause(entry.second);
-    }
+    for (auto& voice : one_shots_) voice.Stop();
+    for (auto& entry : loops_) entry.second.Pause();
   } else if (status == RoundStatus::Running) {
-    for (const auto& entry : loops_) {
-      if (entry.second >= 0) AudioEngine::resume(entry.second);
-    }
+    for (auto& entry : loops_) entry.second.Resume();
   } else {
     StopAll();
   }
 }
 
 void KitchenAudio::StopAll() {
-  for (auto& entry : voices_) Stop(entry.second.id);
-  voices_.clear();
-  for (auto& entry : loops_) Stop(entry.second);
+  for (auto& voice : one_shots_) voice.Stop();
+  next_voice_ = 0;
+  last_played_.clear();
   loops_.clear();
 }
 
 void KitchenAudio::PlayOneShot(const std::string& resource, float volume, Scope scope) {
-  if (muted_ || volume_ <= 0 ||
+  if (muted_ || volume_ <= 0 || volume <= 0 ||
       (scope == Scope::Gameplay && status_ != RoundStatus::Running)) return;
   const auto now = std::chrono::steady_clock::now();
-  auto& voice = voices_[resource];
+  auto& last = last_played_[resource];
   const auto minimum_gap = std::chrono::milliseconds(resource == kReject ? 500 : 120);
-  if (now - voice.last_played < minimum_gap) return;
-  Stop(voice.id);
-  voice.last_played = now;
-  voice.volume = std::max(0.0f, std::min(1.0f, volume));
-  voice.id = Play(resource, volume_ * voice.volume, false);
+  if (now - last < minimum_gap || !cocos2d::FileUtils::getInstance()->isFileExist(resource)) return;
+  last = now;
+  const int percent = static_cast<int>(100 * volume_ * std::min(1.f, volume));
+  one_shots_[next_voice_].Play(resource, percent);
+  next_voice_ = (next_voice_ + 1) % one_shots_.size();
 }
 
 void KitchenAudio::PlaySoundCheck() {
@@ -687,14 +630,11 @@ void KitchenAudio::PlaySoundCheck() {
 }
 
 void KitchenAudio::SetVolume(float volume) {
-  volume_ = std::max(0.0f, std::min(1.0f, volume));
-  for (const auto& entry : voices_) {
-    const auto& voice = entry.second;
-    if (voice.id >= 0) AudioEngine::setVolume(voice.id, volume_ * voice.volume);
-  }
-  for (const auto& entry : loops_) {
-    if (entry.second >= 0) AudioEngine::setVolume(entry.second, volume_ * kLoopVolume);
-  }
+  const float value = std::max(0.0f, std::min(1.0f, volume));
+  if (value == volume_) return;
+  // 只在调音量时清掉旧声音，恢复游戏后按实际工位状态重新播放。
+  StopAll();
+  volume_ = value;
 }
 
 void KitchenAudio::SetMuted(bool muted) {

@@ -7,6 +7,7 @@
 #include <unordered_map>
 
 #include "FoodStation/food_station.h"
+#include "wav_effect.h"
 
 namespace cocos2d {
 class DrawNode;
@@ -37,13 +38,11 @@ class KitchenAudio {
   bool IsMuted() const { return muted_; }
 
  private:
-  struct Voice {
-    int id = -1;
-    std::chrono::steady_clock::time_point last_played{};
-    float volume = 1;
-  };
-  std::unordered_map<std::string, Voice> voices_;
-  std::unordered_map<StationId, int> loops_;
+  // 让脚步、取放、切菜等短音可以同时响，炉锅的循环声单独保留。
+  std::array<WavEffect, 4> one_shots_;
+  std::size_t next_voice_ = 0;
+  std::unordered_map<std::string, std::chrono::steady_clock::time_point> last_played_;
+  std::unordered_map<StationId, WavEffect> loops_;
   RoundStatus status_ = RoundStatus::Ready;
   float volume_ = 0.62f;
   bool muted_ = false;

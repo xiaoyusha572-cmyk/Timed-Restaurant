@@ -7,6 +7,7 @@
 #include "Map/review_levels.h"
 #include "Map/stove_route.h"
 #include "OrderFlow/kitchen_round.h"
+#include "OrderFlow/order_alerts.h"
 #include "Player/player_interaction.h"
 
 namespace {
@@ -34,6 +35,44 @@ void CheckScheduledOrders() {
   flow.Advance(2);
   Check(flow.GetHud().orders.size() == 2 && flow.GetHud().orders[1].remainingSeconds == 2,
         "Restart replays the schedule");
+}
+
+void CheckOrderAlerts() {
+  OrderFlow flow;
+  OrderAlerts alerts;
+  auto sound = [&]() {
+    const auto* cue = alerts.Update(flow.GetHud());
+    return std::string(cue ? cue : "");
+  };
+  Check(flow.Start({40, 75, {{"honey-ribs", 20}, {"steamed-kabocha", 20}},
+                    {{25, {"honey-ribs", 15}}}}), "Alert test");
+  flow.Pause();
+  Check(sound().empty(), "No cue during opening instructions");
+  flow.Resume();
+  Check(sound() == "new" && sound().empty(), "One sound for the opening batch");
+  flow.Advance(4.9);
+  Check(sound().empty(), "No early warning");
+  flow.Pause();
+  flow.Advance(20);
+  Check(sound().empty(), "Pause leaves the deadline frozen");
+  flow.Resume();
+  flow.Advance(.2);
+  Check(sound() == "warning" && sound().empty(), "One warning across two deadlines");
+  flow.Pause();
+  flow.Resume();
+  Check(sound().empty(), "Resume must not repeat the warning");
+  flow.Advance(14.9);
+  Check(sound() == "expired" && sound().empty(), "Coalesce simultaneous expiries");
+  flow.Advance(5);
+  Check(sound() == "new", "Short new order only plays its arrival");
+  flow.Advance(12);
+  for (int i = 3; i > 0; --i) {
+    Check(sound() == "tick" && sound().empty(), "One tick per final second");
+    flow.Advance(1);
+  }
+  Check(flow.Status() == RoundStatus::Finished && sound().empty(), "Leave room for closing bell");
+  alerts = OrderAlerts{};
+  Check(flow.Restart() && sound() == "new", "Restart clears all previous cues");
 }
 
 void CheckStreaks() {
@@ -465,6 +504,7 @@ void CheckKitchenRound(const ReviewLevel& level, ScoringMode mode) {
 
 int main() {
   CheckScheduledOrders();
+  CheckOrderAlerts();
   CheckStreaks();
   CheckOrders();
   CheckRecipes();
