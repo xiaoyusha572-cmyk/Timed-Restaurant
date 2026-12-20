@@ -47,6 +47,33 @@ void RecordStep(PlateIngredient& ingredient, Step step, unsigned player) {
 
 } // namespace
 
+InteractionStatus TimedLoadStatus(StationKind kind, const PlateIngredient& food) {
+    const auto* process = TimedProcessFor(kind);
+    if (!process || food.state == IngredientState::Burned ||
+        std::any_of(food.steps.begin(), food.steps.end(), [](Step step) {
+            return step == Step::Heat || step == Step::Steam;
+        })) {
+        return InteractionStatus::InvalidItem;
+    }
+    switch (food.ingredient) {
+    case Ingredient::Eggplant:
+    case Ingredient::Kabocha:
+        if (food.ingredient == Ingredient::Kabocha && process->step != Step::Steam) {
+            return InteractionStatus::InvalidItem;
+        }
+        if (std::find(food.steps.begin(), food.steps.end(), Step::Chop) == food.steps.end()) {
+            return InteractionStatus::NeedsChopping;
+        }
+        break;
+    case Ingredient::CenturyEgg:
+    case Ingredient::Cucumber:
+        return InteractionStatus::InvalidItem;
+    default:
+        break;
+    }
+    return process->started;
+}
+
 bool InteractionResult::Accepted() const noexcept {
     switch (status) {
     case InteractionStatus::Supplied:
@@ -58,6 +85,9 @@ bool InteractionResult::Accepted() const noexcept {
     case InteractionStatus::Chopped:
     case InteractionStatus::PlatePlaced:
     case InteractionStatus::StartedSteaming:
+    case InteractionStatus::TakenBurned:
+    case InteractionStatus::IngredientPlaced:
+    case InteractionStatus::ReturnedToSupply:
         return true;
     default:
         return false;
@@ -156,7 +186,14 @@ InteractionResult FoodStations::TryInteract(const InteractionRequest& request) {
     switch (station.kind) {
     case StationKind::Supply: {
         if (hand != kNoFoodItem) {
-            return {InteractionStatus::HandOccupied, hand};
+            const auto* ingredient = GetIngredient(hand);
+            if (!ingredient || ingredient->state != IngredientState::Raw ||
+                ingredient->ingredient != station.supplied) {
+                return {InteractionStatus::HandOccupied, hand};
+            }
+            items_.erase(hand);
+            hand = kNoFoodItem;
+            return {InteractionStatus::ReturnedToSupply, hand};
         }
         Plate contents{{station.supplied, IngredientState::Raw, {}}};
         contents.front().contributions.suppliedBy = static_cast<int>(request.playerIndex);
@@ -215,19 +252,19 @@ InteractionStatus FoodStations::UseTimedStation(Station& station, ItemId& hand, 
         if (station.item != kNoFoodItem) {
             return InteractionStatus::StationOccupied;
         }
-        const auto& item = items_.at(hand);
-        const auto& food = item.contents.front();
-        if (item.isPlate || food.state == IngredientState::Burned ||
-            std::any_of(food.steps.begin(), food.steps.end(), [](Step step) {
-                return step == Step::Heat || step == Step::Steam;
-            })) {
+        const auto* food = GetIngredient(hand);
+        if (!food) {
             return InteractionStatus::InvalidItem;
+        }
+        const auto status = TimedLoadStatus(station.kind, *food);
+        if (status != process.started) {
+            return status;
         }
         station.item = hand;
         station.elapsed = 0.0;
         station.processingPlayer = player;
         hand = kNoFoodItem;
-        return process.started;
+        return status;
     }
     if (station.item == kNoFoodItem) {
         return InteractionStatus::StationEmpty;
@@ -235,15 +272,11 @@ InteractionStatus FoodStations::UseTimedStation(Station& station, ItemId& hand, 
     if (station.elapsed < process.readyAfter) {
         return process.waiting;
     }
-    const ItemId item = station.item;
+    hand = station.item;
     station.item = kNoFoodItem;
     station.elapsed = 0.0;
-    if (items_.at(item).contents.front().state == IngredientState::Burned) {
-        items_.erase(item);
-        return InteractionStatus::Discarded;
-    }
-    hand = item;
-    return InteractionStatus::Taken;
+    return GetIngredient(hand)->state == IngredientState::Burned
+        ? InteractionStatus::TakenBurned : InteractionStatus::Taken;
 }
 
 InteractionStatus FoodStations::UsePlating(Station& station, ItemId& hand, unsigned player) {
@@ -256,21 +289,26 @@ InteractionStatus FoodStations::UsePlating(Station& station, ItemId& hand, unsig
         return InteractionStatus::Taken;
     }
     const auto& item = items_.at(hand);
-    if (item.isPlate) {
+    const auto state = item.contents.front().state;
+    if (state == IngredientState::Burned) {
+        return InteractionStatus::InvalidItem;
+    }
+    if (item.isPlate || state == IngredientState::Raw) {
         if (station.item != kNoFoodItem) {
             return InteractionStatus::StationOccupied;
         }
         station.item = hand;
         hand = kNoFoodItem;
-        return InteractionStatus::PlatePlaced;
-    }
-    if (item.contents.front().state != IngredientState::Prepared) {
-        return InteractionStatus::InvalidItem;
+        return item.isPlate ? InteractionStatus::PlatePlaced : InteractionStatus::IngredientPlaced;
     }
     if (station.item == kNoFoodItem) {
         station.item = CreateItem(true, {item.contents.front()});
     } else {
-        items_.at(station.item).contents.push_back(item.contents.front());
+        auto& occupant = items_.at(station.item);
+        if (!occupant.isPlate) {
+            return InteractionStatus::StationOccupied;
+        }
+        occupant.contents.push_back(item.contents.front());
     }
     items_.at(station.item).contents.back().contributions.platedBy = static_cast<int>(player);
     items_.erase(hand);

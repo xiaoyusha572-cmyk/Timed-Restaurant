@@ -31,8 +31,15 @@ enum class InteractionStatus {
     PlatePlaced,
     StartedSteaming,
     StillSteaming,
-    StationMoving
+    StationMoving,
+    NeedsChopping,
+    TakenBurned,
+    IngredientPlaced,
+    ReturnedToSupply
 };
+
+// 工位判定和操作提示共用加工前置条件。
+InteractionStatus TimedLoadStatus(StationKind kind, const PlateIngredient& food);
 
 enum class ProcessingStage { Idle, AwaitingChop, Heating, Ready, Burned, Steaming };
 enum class RelocationStage { Fixed, Waiting, Due, Moving };

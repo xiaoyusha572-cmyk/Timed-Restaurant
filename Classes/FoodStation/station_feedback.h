@@ -2,6 +2,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <string>
 #include <unordered_map>
 
@@ -10,6 +11,7 @@
 namespace cocos2d {
 class DrawNode;
 class Node;
+class Sprite;
 }
 
 namespace kitchen {
@@ -66,11 +68,16 @@ class StationFeedbackView {
  private:
   struct StationArt {
     cocos2d::DrawNode* drawing = nullptr;
+    cocos2d::DrawNode* effects = nullptr;
+    cocos2d::Node* food = nullptr;
+    cocos2d::Sprite* flame = nullptr;
     ItemId item = kNoFoodItem;
+    std::size_t portions = 0;
     ProcessingStage stage = ProcessingStage::Idle;
     double progress = 0;
     bool burn_warning = false;
     bool animated = false;
+    bool uses_food_art = false;
     double chop_until = 0;
     double plate_until = 0;
     double bin_until = 0;
@@ -78,6 +85,7 @@ class StationFeedbackView {
 
   cocos2d::Node* station_layer_;
   std::array<cocos2d::DrawNode*, 2> carry_icons_{};
+  std::array<cocos2d::Node*, 2> carry_art_{};
   std::array<ItemId, 2> displayed_hands_{};
   std::array<cocos2d::DrawNode*, 2> reject_icons_{};
   std::array<double, 2> reject_until_{};

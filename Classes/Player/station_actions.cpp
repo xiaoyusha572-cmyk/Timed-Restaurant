@@ -27,7 +27,7 @@ std::string DeliveryFeedback(const DeliveryResult& result) {
   return "";
 }
 
-const char* StationFeedback(InteractionStatus status, int station_id) {
+const char* StationFeedback(InteractionStatus status) {
   switch (status) {
     case InteractionStatus::PlacedForChopping:
       return "已放好，再按一次切配";
@@ -45,13 +45,22 @@ const char* StationFeedback(InteractionStatus status, int station_id) {
       return "工位移动中，稍后再试";
     case InteractionStatus::InvalidItem:
       return "这件物品不能在这里加工";
+    case InteractionStatus::NeedsChopping:
+      return "请先到砧板切配";
+    case InteractionStatus::HandOccupied:
+      return "请先放下手里的物品";
     case InteractionStatus::StationEmpty:
       return "工位为空";
     case InteractionStatus::StationOccupied:
       return "工位已占用";
     case InteractionStatus::Discarded:
-      return station_id == kWasteStation
-          ? "已丢弃手里的物品" : "已清理烧焦的食材";
+      return "已丢弃手里的物品";
+    case InteractionStatus::TakenBurned:
+      return "已取出焦食，请丢进垃圾桶";
+    case InteractionStatus::IngredientPlaced:
+      return "已暂放生料，空手可取";
+    case InteractionStatus::ReturnedToSupply:
+      return "已放回原料";
     case InteractionStatus::Taken:
     case InteractionStatus::Supplied:
       return "已取走";
@@ -85,22 +94,35 @@ bool RegisterKitchenStations(FoodStations& stations, const ReviewLayout& rows) {
          stations.EnableRelocation(kStoveStation, kStoveInterval);
 }
 
-// A read-only hint. B remains responsible for accepting an interaction.
+// 根据工位和手持物品显示操作提示。
 std::string ActionHint(const FoodStations& stations, int id, int hand) {
   if (id == kServeStation) return stations.GetPlate(hand) ? "提交餐盘" : "请先拿盘";
   StationSnapshot state{};
   if (!id || !stations.ReadStation(id, state)) return "";
   if (state.relocation == RelocationStage::Moving) return "移位中";
+  const auto* food = stations.GetIngredient(hand);
+  const bool burned = food && food->state == IngredientState::Burned;
+  if (burned && id != kWasteStation) return "请丢进垃圾桶";
   if (state.kind == StationKind::Supply) {
-    if (hand) return "请先空手";
+    if (hand) {
+      return food && food->ingredient == state.supplied && food->state == IngredientState::Raw
+          ? "放回原料" : "请先空手";
+    }
     return std::string("取") + SupplyName(id);
   }
   if (id == kWasteStation) return hand ? "丢弃手中物" : "手中为空";
-  const auto* food = stations.GetIngredient(hand);
   if (state.kind == StationKind::Plating) {
-    if (!hand) return state.item ? "取餐盘" : "装盘台空";
+    const bool parked = stations.GetIngredient(state.item) != nullptr;
+    if (!hand) {
+      if (parked) return "取回生料";
+      return state.item ? "取餐盘" : "装盘台空";
+    }
+    if (parked) return "台上已有生料";
     if (stations.GetPlate(hand)) return state.item ? "已有餐盘" : "放回餐盘";
-    return food && food->state == IngredientState::Prepared ? "装盘" : "先加工";
+    if (food && food->state == IngredientState::Raw) {
+      return state.item ? "请找空台暂放" : "暂放生料";
+    }
+    return "装盘";
   }
   if (state.item && hand) return "工位已占用";
   switch (state.processing) {
@@ -108,16 +130,19 @@ std::string ActionHint(const FoodStations& stations, int id, int hand) {
     case ProcessingStage::Heating: return "烤制中";
     case ProcessingStage::Steaming: return "蒸制中";
     case ProcessingStage::Ready: return "取出食材";
-    case ProcessingStage::Burned: return "清理焦食";
+    case ProcessingStage::Burned: return "取出焦食";
     default: break;
   }
   if (!hand) return "工位为空";
   if (!food) return "请拿食材";
   if (id == kChopStation)
     return food->state == IngredientState::Raw ? "放上砧板" : "已加工";
-  for (auto step : food->steps)
-    if (step == Step::Steam || step == Step::Heat) return "已加热";
-  return id == kSteamerStation ? "放入蒸锅" : "放入烤炉";
+  switch (TimedLoadStatus(state.kind, *food)) {
+    case InteractionStatus::NeedsChopping: return "先到砧板切配";
+    case InteractionStatus::StartedSteaming: return "放入蒸锅";
+    case InteractionStatus::StartedHeating: return "放入烤炉";
+    default: return "不适合在这里加工";
+  }
 }
 
 // 同一份食材换人接手时，手里的编号和加工状态都能看见。
@@ -138,6 +163,7 @@ std::string HeldName(const FoodStations& stations, int id) {
   const auto* food = stations.GetIngredient(id);
   if (!food) return "空";
   std::string name = IngredientName(food->ingredient);
+  if (food->state == IngredientState::Burned) return name + "·已烧焦" + tag;
   for (auto step : food->steps) {
     switch (step) {
       case Step::Chop: name += "·已切"; break;
@@ -171,7 +197,10 @@ std::string InteractAt(KitchenRound& round, PlayerHands& hands, Player player,
       event->status = result.status;
       event->accepted = result.Accepted();
     }
-    feedback = StationFeedback(result.status, request.station_id);
+    const auto* rejectedFood = result.status == InteractionStatus::InvalidItem
+        ? round.Stations().GetIngredient(result.heldItem) : nullptr;
+    feedback = rejectedFood && rejectedFood->state == IngredientState::Burned
+        ? "焦食请丢进垃圾桶" : StationFeedback(result.status);
     return {result.Accepted(), result.heldItem};
   };
   if (hands.Interact(player, map, cell, facing, handle) ==

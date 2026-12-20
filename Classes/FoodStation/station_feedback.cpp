@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 
 #include "Player/kitchen_view.h"
 #include "Player/station_actions.h"
@@ -33,6 +34,8 @@ using cocos2d::AudioEngine;
 #endif
 using cocos2d::Color4F;
 using cocos2d::DrawNode;
+using cocos2d::Node;
+using cocos2d::Sprite;
 using cocos2d::Vec2;
 
 const Color4F kInk{0.13f, 0.17f, 0.19f, 1};
@@ -173,18 +176,145 @@ void ItemIcon(DrawNode& draw, const FoodStations& food, ItemId item, Vec2 p, flo
   if (plate->size() > 2) draw.drawDot(p + Vec2(0, -r * 0.55f), 1, kInk);
 }
 
-void DrawStation(DrawNode& draw, const StationSnapshot& s,
-                 const FoodStations& food, double phase, bool extras,
-                 bool chopping, float plate_lift, bool bin_open) {
-  draw.clear();
-  const Color4F counter = s.kind == StationKind::Supply
-      ? Color4F(0.31f, 0.44f, 0.31f, 1) : Color4F(0.28f, 0.33f, 0.34f, 1);
-  draw.drawSolidRect({-13, -6}, {13, 14}, kInk);
-  draw.drawSolidRect({-12, -5}, {12, 13}, counter);
-  draw.drawSegment({-10, 12}, {10, 12}, 0.45f, kSteel);
+enum class FoodSheet { Raw, Prepared, Hot, Plate };
 
-  if (s.item != kNoFoodItem) {
+Sprite* FoodTile(Node& parent, FoodSheet sheet, int cell, Vec2 position,
+                 float size) {
+  if (cell < 0) return nullptr;
+  // 图集每格 256×256 像素，坐标裁掉透明边缘，保证缩小后依然清楚。
+  static const char* files[] = {"food_art/raw.png", "food_art/prepared.png",
+                                "food_art/hot.png", "food_art/plated.png"};
+  auto* cache = cocos2d::Director::getInstance()->getTextureCache();
+  const auto* file = files[static_cast<unsigned>(sheet)];
+  auto* texture = cache->addImage(file);
+  if (!texture) return nullptr;
+  cocos2d::Rect bounds(15, 20, 226, 220);
+  if (sheet == FoodSheet::Prepared) bounds = {5, 18, 244, 226};
+  if (sheet == FoodSheet::Hot) {
+    bounds = cell == 5 ? cocos2d::Rect(59, 33, 127, 184)
+                       : cocos2d::Rect(26, 43, 205, 175);
+  }
+  if (sheet == FoodSheet::Plate) bounds = {5, cell < 3 ? 41.f : 26.f, 246, 195};
+  const auto scale = texture->getContentSize().width / 768.f;
+  bounds.origin.x = (bounds.origin.x + 256 * (cell % 3)) * scale;
+  bounds.origin.y = (bounds.origin.y + 256 * (cell / 3)) * scale;
+  bounds.size.width *= scale;
+  bounds.size.height *= scale;
+  auto* sprite = Sprite::createWithTexture(texture, bounds);
+  if (!sprite) return nullptr;
+  sprite->setPosition(position);
+  sprite->setScale(size / std::max(bounds.size.width, bounds.size.height));
+  parent.addChild(sprite);
+  return sprite;
+}
+
+int RawTile(Ingredient ingredient) {
+  switch (ingredient) {
+    case Ingredient::Ribs: return 0;
+    case Ingredient::Eggplant: return 1;
+    case Ingredient::Kabocha: return 2;
+    case Ingredient::CenturyEgg: return 3;
+    case Ingredient::Cucumber: return 4;
+    default: return -1;
+  }
+}
+
+bool ShowIngredient(Node& parent, const PlateIngredient& item, Vec2 position,
+                    float size) {
+  const int raw = RawTile(item.ingredient);
+  if (raw < 0) return false;
+  FoodSheet sheet = FoodSheet::Raw;
+  int cell = raw;
+  if (!item.steps.empty() && item.steps.front() == Step::Chop && raw > 0) {
+    sheet = FoodSheet::Prepared;
+    cell = raw - 1;
+  }
+  if (item.state == IngredientState::Burned) {
+    if (raw <= 1) {
+      sheet = FoodSheet::Hot;
+      cell = 3 + raw;
+    }
+  } else if (!item.steps.empty()) {
+    switch (item.steps.back()) {
+      case Step::Chop: break;
+      case Step::Heat:
+        if (raw == 0 || raw == 1) {
+          sheet = FoodSheet::Prepared;
+          cell = 4 + raw;
+        }
+        break;
+      case Step::Steam:
+        if (raw <= 2) {
+          sheet = FoodSheet::Hot;
+          cell = raw;
+        }
+        break;
+    }
+  }
+  auto* sprite = FoodTile(parent, sheet, cell, position, size);
+  if (sprite && item.state == IngredientState::Burned &&
+      item.ingredient != Ingredient::Eggplant && item.ingredient != Ingredient::Ribs) {
+    sprite->setColor({145, 128, 115});
+  }
+  return sprite != nullptr;
+}
+
+// 成品图只对应画面，不改变订单识别或分账。当前 A 分支仍可先验素材。
+int PlateTile(const Plate& plate) {
+  const auto has = [&plate](Ingredient ingredient, std::initializer_list<Step> steps) {
+    return std::any_of(plate.begin(), plate.end(), [&](const PlateIngredient& part) {
+      return part.ingredient == ingredient && part.state == IngredientState::Prepared &&
+             part.steps.size() == steps.size() &&
+             std::equal(part.steps.begin(), part.steps.end(), steps.begin());
+    });
+  };
+  if (plate.size() == 1) {
+    if (has(Ingredient::Ribs, {Step::Heat})) return 0;
+    if (has(Ingredient::Eggplant, {Step::Chop, Step::Heat})) return 1;
+    if (has(Ingredient::Kabocha, {Step::Chop, Step::Steam})) return 2;
+  }
+  if (plate.size() == 2) {
+    if (has(Ingredient::Eggplant, {Step::Chop, Step::Steam}) &&
+        has(Ingredient::Ribs, {Step::Steam})) return 3;
+    if (has(Ingredient::CenturyEgg, {Step::Chop}) &&
+        has(Ingredient::Cucumber, {Step::Chop})) return 4;
+  }
+  return 5;
+}
+
+bool ShowItem(Node& art, const FoodStations& food, ItemId item, float size) {
+  if (const auto* ingredient = food.GetIngredient(item))
+    return ShowIngredient(art, *ingredient, {}, size);
+  const auto* plate = food.GetPlate(item);
+  if (!plate) return false;
+  const int cell = PlateTile(*plate);
+  if (!FoodTile(art, FoodSheet::Plate, cell, {}, size)) return false;
+  if (cell != 5) return true;
+  for (std::size_t i = 0; i < plate->size() && i < 3; ++i) {
+    const Vec2 p = plate->size() == 1 ? Vec2::ZERO
+        : Vec2((i == 0 ? -.21f : i == 1 ? .21f : 0.f) * size,
+               (i < 2 ? .045f : -.16f) * size);
+    if (!ShowIngredient(art, (*plate)[i], p,
+                        size * (plate->size() == 1 ? .57f : .38f))) {
+      art.removeAllChildren();
+      return false;
+    }
+  }
+  return true;
+}
+
+void DrawStation(DrawNode& draw, DrawNode& overlay, const StationSnapshot& s,
+                 const FoodStations& food, bool has_art, bool idle_sign,
+                 double phase, bool extras, bool chopping, float plate_lift,
+                 bool bin_open, float plate_progress) {
+  draw.clear();
+  overlay.clear();
+  if (has_art) {
+    Ellipse(draw, {0, 2}, 12, 6.3f, {0.27f, 0.14f, 0.10f, .29f});
+  } else if (s.item != kNoFoodItem) {
     ItemIcon(draw, food, s.item, {0, 4 + plate_lift}, 7.1f);
+  } else if (idle_sign) {
+    // 保留 A 的空闲器具标识。
   } else if (s.kind == StationKind::Supply) {
     FoodIcon(draw, s.supplied, {0, 4}, 7.8f);
   } else if (s.kind == StationKind::CuttingBoard) {
@@ -212,32 +342,53 @@ void DrawStation(DrawNode& draw, const StationSnapshot& s,
   if (processing || s.processing == ProcessingStage::Ready || s.burnWarning) {
     const auto color = s.burnWarning ? kAmber :
                        processing ? kBlue : kGreen;
-    draw.drawSolidRect({-11, -6}, {11, -3}, kInk);
-    draw.drawSolidRect({-10, -5.5f},
-                       {-10 + static_cast<float>(s.progress) * 20, -3.5f}, color);
-    StatusMark(draw, {13, 12}, color, s.burnWarning ? '!' : processing ? 't' : '+');
+    overlay.drawSolidRect({-12, -9}, {12, -5}, kInk);
+    overlay.drawSolidRect({-11, -8.3f},
+                          {-11 + static_cast<float>(s.progress) * 22, -5.7f}, color);
+    StatusMark(overlay, {14, 13}, color, s.burnWarning ? '!' : processing ? 't' : '+');
   } else if (s.processing == ProcessingStage::Burned) {
-    StatusMark(draw, {13, 12}, kRed, 'x');
+    StatusMark(overlay, {14, 13}, kRed, 'x');
   } else if (s.item != kNoFoodItem) {
-    StatusMark(draw, {13, 12}, kAmber, s.kind == StationKind::Plating ? '+' : 't');
+    StatusMark(overlay, {14, 13}, kAmber, s.kind == StationKind::Plating ? '+' : 't');
   }
   if (!extras) return;
   if (s.processing == ProcessingStage::Heating) {
-    const float pulse = static_cast<float>(std::sin(phase * 14));
-    for (float x : {-4.f, 0.f, 4.f})
-      draw.drawSegment({x - 1, -1}, {x + 1, 2 + pulse}, 0.75f, kAmber);
+    for (int i = 0; i < 4; ++i) {
+      const float lift = static_cast<float>(std::fmod(phase * 2.2 + .23 * i, 1.0));
+      overlay.drawDot({-8.f + 5 * i + 2 * lift, 4 + 12 * lift},
+          0.5f + .45f * lift, {1.f, .70f, .22f, .84f * (1 - lift)});
+    }
   } else if (s.processing == ProcessingStage::Steaming ||
-             s.processing == ProcessingStage::Burned) {
-    const float lift = static_cast<float>(std::fmod(phase, 0.55) / 0.55);
-    const Color4F vapor = s.processing == ProcessingStage::Burned
-        ? Color4F(0.16f, 0.17f, 0.18f, 1 - lift)
-        : Color4F(0.95f, 0.97f, 1, 1 - lift);
-    for (float x : {-5.f, 3.f})
-      draw.drawDot({x + lift * 3, 9 + lift * 5}, 1.5f + lift, vapor);
+             s.processing == ProcessingStage::Burned ||
+             (s.kind == StationKind::Steamer && s.processing == ProcessingStage::Ready)) {
+    const bool smoke = s.processing == ProcessingStage::Burned;
+    for (int i = 0; i < 5; ++i) {
+      const float lift = static_cast<float>(std::fmod(phase * (smoke ? 1.3 : 1.7) + .17 * i, 1.0));
+      const float sway = static_cast<float>(std::sin(lift * 5 + i));
+      const Vec2 p = {-6.f + (i % 3) * 5.f + sway * (1 + 2 * lift), 8 + 11 * lift};
+      const float strength = (1 - lift) * (s.processing == ProcessingStage::Ready ? .56f : .85f);
+      auto vapor = smoke ? Color4F(.18f, .14f, .19f, strength)
+                         : Color4F(.97f, .98f, 1.f, strength);
+      const float radius = .65f + 1.7f * lift;
+      overlay.drawDot(p, radius, vapor);
+      vapor.a *= .32f;
+      overlay.drawDot(p + Vec2(.55f, .8f), radius * 1.45f, vapor);
+    }
   }
   if (chopping) {
     const auto slash = static_cast<float>(std::fmod(phase, 0.15) * 15);
-    draw.drawSegment({-5, 11 - slash}, {4, 1 - slash}, 0.8f, kIvory);
+    overlay.drawSegment({-5, 12 - slash}, {4, 2 - slash}, 0.85f, kIvory);
+    for (float side : {-1.f, 1.f})
+      overlay.drawDot({side * (6 + slash), 8 + slash}, .72f, kIvory);
+  }
+  if (plate_progress > 0) {
+    const float fade = 1 - plate_progress;
+    for (float side : {-1.f, 1.f}) {
+      const Vec2 p = {side * (9 + 3 * plate_progress), 9 + 4 * plate_progress};
+      const Color4F shine(1.f, .90f, .57f, fade);
+      overlay.drawSegment(p + Vec2(-2.2f, 0), p + Vec2(2.2f, 0), .48f, shine);
+      overlay.drawSegment(p + Vec2(0, -2.2f), p + Vec2(0, 2.2f), .48f, shine);
+    }
   }
 }
 
@@ -279,6 +430,8 @@ StationFeedbackView::StationFeedbackView(
   for (std::size_t i = 0; i < carries.size(); ++i) {
     carry_icons_[i] = DrawNode::create();
     carries[i]->addChild(carry_icons_[i]);
+    carry_art_[i] = Node::create();
+    carries[i]->addChild(carry_art_[i], 1);
     reject_icons_[i] = DrawNode::create();
     players[i]->addChild(reject_icons_[i], 3);
     StatusMark(*reject_icons_[i], {12, 12}, kRed, '!');
@@ -291,16 +444,23 @@ void StationFeedbackView::Refresh(const FoodStations& food,
   for (std::size_t i = 0; i < hands.size(); ++i) {
     if (hands[i] != displayed_hands_[i]) {
       auto& icon = *carry_icons_[i];
+      auto& art = *carry_art_[i];
       icon.clear();
+      art.removeAllChildren();
       if (hands[i] != kNoFoodItem) {
-        Ellipse(icon, {}, 10, 8.5f, kIvory);
-        ItemIcon(icon, food, hands[i], {}, 6.8f);
+        if (ShowItem(art, food, hands[i], 23.f)) {
+          Ellipse(icon, {0, -2}, 9, 4.1f, {.23f, .12f, .09f, .32f});
+        } else {
+          Ellipse(icon, {}, 10, 8.5f, kIvory);
+          ItemIcon(icon, food, hands[i], {}, 6.8f);
+        }
       }
       displayed_hands_[i] = hands[i];
     }
     const auto take_remaining = std::max(0.0, take_until_[i] - time_);
-    carry_icons_[i]->setPositionY(effects_
-        ? static_cast<float>(-5.0 * take_remaining / kTakeSeconds) : 0);
+    const float lift = effects_ ? static_cast<float>(-5.0 * take_remaining / kTakeSeconds) : 0;
+    carry_icons_[i]->setPositionY(lift);
+    carry_art_[i]->setPositionY(lift);
     reject_icons_[i]->setVisible(time_ < reject_until_[i]);
   }
 
@@ -314,6 +474,13 @@ void StationFeedbackView::Refresh(const FoodStations& food,
       view.drawing = DrawNode::create();
       view.drawing->setPositionY(2);
       anchor->addChild(view.drawing);
+      view.food = Node::create();
+      anchor->addChild(view.food, 2);
+      view.effects = DrawNode::create();
+      view.effects->setPositionY(2);
+      anchor->addChild(view.effects, 3);
+      if (station.kind == StationKind::Stove)
+        view.flame = FoodTile(*view.effects, FoodSheet::Hot, 5, {-9.f, .8f}, 13.f);
     }
     if (station.kind == StationKind::Stove || station.kind == StationKind::Steamer) {
       const char* loop = station.processing == ProcessingStage::Heating ? kHeatLoop
@@ -334,16 +501,50 @@ void StationFeedbackView::Refresh(const FoodStations& food,
     const bool bin_open = effects_ && time_ < view.bin_until;
     const auto plate_lift = effects_ ? static_cast<float>(
         3.0 * std::sin(3.14159 * plate_remaining / kPlateSeconds)) : 0.f;
+    const float plate_progress = effects_ && plate_remaining > 0
+        ? static_cast<float>(1 - plate_remaining / kPlateSeconds) : 0.f;
+    const auto* plate = food.GetPlate(station.item);
+    const auto portions = plate ? plate->size() : 0u;
+    const bool changed_food = first_draw || view.item != station.item ||
+                              view.portions != portions || view.stage != station.processing;
+    if (changed_food) {
+      view.food->removeAllChildren();
+      if (station.item != kNoFoodItem) {
+        view.uses_food_art = ShowItem(*view.food, food, station.item, 27.f);
+      } else if (station.kind == StationKind::Supply) {
+        view.uses_food_art = ShowIngredient(*view.food, {station.supplied, IngredientState::Raw},
+                                           {}, 25.f);
+      } else if (station.kind == StationKind::Plating) {
+        view.uses_food_art = FoodTile(*view.food, FoodSheet::Plate, 5, {}, 25.f) != nullptr;
+      } else {
+        view.uses_food_art = false;
+      }
+    }
+    view.food->setPositionY(5.0f + plate_lift);
+    auto* sign = anchor->getChildByName("idle-sign");
+    const bool idle_sign = sign && !view.uses_food_art && station.item == kNoFoodItem;
+    if (sign) sign->setVisible(idle_sign);
+    if (view.flame) {
+      const bool lit = effects_ && station.processing == ProcessingStage::Heating;
+      view.flame->setVisible(lit);
+      if (lit) {
+        const float flicker = static_cast<float>(std::sin(time_ * 20));
+        view.flame->setOpacity(static_cast<unsigned char>(194 + flicker * 34));
+        view.flame->setPositionY(.8f + flicker);
+      }
+    }
     const bool animated = effects_ && (chopping || station.processing == ProcessingStage::Heating ||
         station.processing == ProcessingStage::Steaming || station.processing == ProcessingStage::Burned ||
+        (station.kind == StationKind::Steamer && station.processing == ProcessingStage::Ready) ||
         plate_remaining > 0 || bin_open);
-    if (first_draw || view.item != station.item || view.stage != station.processing ||
+    if (changed_food ||
         view.progress != station.progress || view.burn_warning != station.burnWarning ||
         view.animated || animated) {
-      DrawStation(*view.drawing, station, food, time_, effects_, chopping,
-                  plate_lift, bin_open);
+      DrawStation(*view.drawing, *view.effects, station, food, view.uses_food_art, idle_sign,
+                  time_, effects_, chopping, plate_lift, bin_open, plate_progress);
     }
     view.item = station.item;
+    view.portions = portions;
     view.stage = station.processing;
     view.progress = station.progress;
     view.burn_warning = station.burnWarning;
@@ -374,10 +575,13 @@ void StationFeedbackView::Interact(unsigned player, const StationActionFeedback&
       break;
     case InteractionStatus::Supplied:
     case InteractionStatus::Taken:
+    case InteractionStatus::TakenBurned:
       take_until_.at(player) = time_ + kTakeSeconds;
       audio_.PlayOneShot(kTake, 0.65f);
       break;
     case InteractionStatus::PlacedForChopping:
+    case InteractionStatus::IngredientPlaced:
+    case InteractionStatus::ReturnedToSupply:
     case InteractionStatus::PlatePlaced: audio_.PlayOneShot(kTake, 0.65f); break;
     default: break;
   }
@@ -399,7 +603,8 @@ void StationFeedbackView::Reset() {
   take_until_.fill(0);
   for (auto& entry : stations_) {
     auto& view = entry.second;
-    view.item = kNoFoodItem;
+    view.item = -1;  // 即使重开前后工位都是空的，也同步一次显示。
+    view.portions = 0;
     view.stage = ProcessingStage::Idle;
     view.progress = -1;
     view.burn_warning = false;
