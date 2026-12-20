@@ -1,4 +1,5 @@
 #include "Player/chef_pose.h"
+#include "Player/movement_cues.h"
 
 #include <cassert>
 #include <cmath>
@@ -6,9 +7,55 @@
 
 int main() {
   using namespace kitchen;
+  {
+    MovementCues cues;
+    using Sound = MovementCues::Sound;
+    std::array<PlayerPosition, 2> pos{{{10, 20}, {90, 20}}};
+    const std::array<Direction, 2> inward{{{1, 0}, {-1, 0}}};
+    assert(cues.Advance(pos, pos, inward, 0) == Sound::None);
+    auto next = pos;
+    next[0].x += 16;
+    next[1].x -= 16;
+    assert(cues.Advance(pos, next, inward, .2f) == Sound::Step);
+    pos = next;
+    next[0].x += 16;
+    next[1].x -= 16;
+    assert(cues.Advance(pos, next, inward, .2f) == Sound::Bump);
+    assert(cues.Advance(next, next, inward, .3f) == Sound::None);
+    assert(cues.Advance(next, next, {}, .3f) == Sound::None);
+    assert(cues.Advance(next, next, inward, .3f) == Sound::None);
+    assert(cues.Advance(pos, pos, {}, .3f) == Sound::None);
+    assert(cues.Advance(pos, pos, inward, .3f) == Sound::Wall);
+    assert(cues.Advance(pos, pos, inward, .3f) == Sound::None);
+    assert(cues.Advance(pos, next, inward, .2f) == Sound::Bump);
+  }
   auto map = KitchenMap::Create(3, 3, {0, 0, 0, 0, 7, 0, 0, 0, 0},
                                 {{{0, 1}, {2, 1}}});
   assert(map);
+  for (int fps : {30, 60, 120}) {
+    MovementCues cues;
+    using Sound = MovementCues::Sound;
+    assert(cues.EnteredBlockedStove(true));
+    assert(!cues.EnteredBlockedStove(true));
+    assert(!cues.EnteredBlockedStove(false));
+    assert(cues.EnteredBlockedStove(true));
+    for (int row : {0, 1}) {
+      cues = MovementCues{};
+      const float y = row * kTileSize + kTileSize / 2.f;
+      std::array<PlayerPosition, 2> pos{{{20, y}, {100, y}}};
+      const std::array<Direction, 2> inward{{{1, 0}, {-1, 0}}};
+      int knocks = 0;
+      int bumps = 0;
+      for (int frame = 0; frame < fps; ++frame) {
+        const auto next = MovePair(*map, pos, inward, 1.f / fps);
+        const auto sound = cues.Advance(pos, next, inward, 1.f / fps);
+        knocks += sound == Sound::Wall;
+        bumps += sound == Sound::Bump;
+        pos = next;
+      }
+      assert(knocks == row && bumps == 1 - row);
+    }
+  }
   for (bool first : {true, false}) {
     for (auto facing : {Facing::Left, Facing::Right, Facing::Up, Facing::Down}) {
       const auto crop = PortraitFor(first, facing);

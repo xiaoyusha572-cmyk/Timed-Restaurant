@@ -83,11 +83,12 @@ inline PlayerPosition MoveOnMap(const KitchenMap& map, PlayerPosition from,
 
 // Resolve both players from the same snapshot. Only inward movement is
 // limited, so a stationary chef cannot be pushed and either chef can retreat.
+constexpr float kBodyDiameter = 16.0f;
+
 inline void LimitApproach(float a, float b, float across, float& next_a,
                           float& next_b) {
   // Only the bodies collide. Hats, direction arrows and wall clearance
   // do not affect passing. Project the contact circle onto the swept axis.
-  constexpr float kBodyDiameter = 16.0f;
   if (std::abs(across) >= kBodyDiameter) return;
   if (a > b) {
     LimitApproach(b, a, across, next_b, next_a);
