@@ -142,8 +142,8 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     }
     auto rows = std::make_shared<ReviewLayout>(selected.layout);
     auto* board = cocos2d::Node::create();
-    board->setPosition(48, 120);
-    board->setScale(1.8f);
+    board->setPosition(screen::kPlayLeft, screen::kPlayBottom);
+    board->setScale(screen::kPlayTile / kTileSize);
     scene->addChild(board);
     // 绘图和碰撞共用所选关卡的格子，仍按 A 的 40 点格宽计算位置。
     auto* floor = cocos2d::Node::create();
@@ -152,6 +152,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     auto* light = cocos2d::DrawNode::create();
     scene->addChild(light, -1);
     light->setPosition(board->getPosition());
+    light->setScale(screen::kPlayTile / 72.f);
     auto* edges = cocos2d::Node::create();
     board->addChild(edges, -2);
     const bool night = std::string(selected.id) == "corridors";
@@ -161,7 +162,17 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     auto* notice = screen::Text(scene, " ", 15, 480, 688, screen::kGold);
     auto* station_layer = cocos2d::Node::create();
     board->addChild(station_layer, -2);
-    auto redraw = [station_layer, floor, edges, rows, map, board, night, warning, blocked, notice]() {
+    // Occupancy changes on interaction or reset, never on a timer tick.
+    auto sync_sign = [session, station_layer](int id) {
+      auto* anchor = StationAnchor(station_layer, id);
+      if (!anchor || !anchor->isVisible()) return;
+      auto* sign = anchor->getChildByName("idle-sign");
+      if (!sign) return;
+      StationSnapshot state{};
+      sign->setVisible(session->round.Stations().ReadStation(id, state)
+                       && state.item == kNoFoodItem);
+    };
+    auto redraw = [sync_sign, station_layer, floor, edges, rows, map, board, night, warning, blocked, notice]() {
       warning->setVisible(false);
       blocked->setVisible(false);
       notice->setVisible(false);
@@ -171,7 +182,8 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       const float tile = kTileSize * board->getScale();
       screen::DrawLayout(floor, *rows, tile, false, night, true);
       if (night) DrawKitchenEdges(edges, *map);
-      SyncStationAnchors(station_layer, *map);
+      SyncStationAnchors(station_layer, *map, night);
+      for (auto* anchor : station_layer->getChildren()) sync_sign(anchor->getTag());
       if (target.x < 0) return;
       warning->setPosition((target.x + 0.5f) * kTileSize,
                            (target.y + 0.5f) * kTileSize);
@@ -334,7 +346,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     screen::Button(panel, trial ? "返回编辑  Esc" : "返回选关  Esc",
                    600, 269, 206, screen::kMint, leave_round);
 
-    interact = [session, map, station_view](Player player) {
+    interact = [session, map, station_view, sync_sign](Player player) {
       const auto index = static_cast<unsigned>(player);
       const auto aim = session->controls.Aim(*map, player);
       StationActionFeedback event;
@@ -342,6 +354,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
           session->round, session->hands, player, *map, aim.approach,
           aim.facing, &event);
       station_view->Interact(index, event);
+      sync_sign(event.station);
       session->chefs[index]->Interact(
           event.accepted, session->hands.HeldItem(player) != kEmptyHand);
     };

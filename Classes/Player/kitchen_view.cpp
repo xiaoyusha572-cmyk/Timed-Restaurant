@@ -8,6 +8,10 @@
 
 namespace kitchen {
 namespace {
+// Scale art about the soles. The footprint, marker and hit tests stay in
+// map units, independently of the resolution of the portrait sheet.
+constexpr float kChefScale = 1.42f;
+constexpr float kFootOffset = 9.f;
 void AddPreview(cocos2d::Node* anchor, bool station) {
   if (!std::getenv("KITCHEN_ANCHOR_PREVIEW")) return;
   auto* dot = cocos2d::DrawNode::create();
@@ -22,7 +26,7 @@ cocos2d::Node* StationAnchor(cocos2d::Node* layer, int id) {
   return layer && id > 0 ? layer->getChildByTag(id) : nullptr;
 }
 
-void SyncStationAnchors(cocos2d::Node* layer, const KitchenMap& map) {
+void SyncStationAnchors(cocos2d::Node* layer, const KitchenMap& map, bool night) {
   // The layer owns one persistent node per ID, including across redraws.
   for (auto* node : layer->getChildren()) node->setVisible(false);
   for (int y = 0; y < map.Height(); ++y) {
@@ -33,6 +37,7 @@ void SyncStationAnchors(cocos2d::Node* layer, const KitchenMap& map) {
       if (!node) {
         node = cocos2d::Node::create();
         layer->addChild(node, 0, id);
+        screen::AttachIdleSign(node, id, night);
         AddPreview(node, true);
       }
       const auto center = StationCenter({x, y});
@@ -75,7 +80,8 @@ ChefView::ChefView(cocos2d::Node* board, bool first) : first_(first) {
   }
   auto* pin = DrawNode::create();
   body->addChild(pin, 2);
-  pin->setPosition(-12, 20);
+  pin->setPosition(-12, 19);
+  pin->setScale(1.f / kChefScale);
   if (first) {
     pin->drawSolidCircle({0, 0}, 6.6f, 0, 24, Color4F::WHITE);
     pin->drawSolidCircle({0, 0}, 5.8f, 0, 24, coat);
@@ -94,6 +100,7 @@ ChefView::ChefView(cocos2d::Node* board, bool first) : first_(first) {
   impact->setVisible(false);
   auto* arrow = DrawNode::create();
   arrow_ = arrow;
+  arrow->setScale(.82f);
   body->addChild(arrow);
   const Vec2 outline[] = {{10, 5}, {17, 0}, {10, -5}};
   const Vec2 fill[] = {{11, 3}, {15, 0}, {11, -3}};
@@ -124,6 +131,7 @@ ChefView::ChefView(cocos2d::Node* board, bool first) : first_(first) {
   target->setVisible(false);
   carry_ = cocos2d::Node::create();
   board->addChild(carry_, 1);
+  carry_->setScale(.82f);
   carry_->setVisible(false);
   AddPreview(carry_, false);
 }
@@ -164,8 +172,11 @@ void ChefView::Turn(Facing facing) {
 
 void ChefView::Draw(PlayerPosition position, Facing facing, Cell target) {
   const auto hand = CarryPosition(position, facing);
-  carry_->setPosition(hand.x, hand.y);
-  body_->setPosition(position.x, position.y);
+  const float scale = pose_ ? kChefScale : 1.f;
+  const float origin = position.y + kFootOffset * (scale - 1.f);
+  carry_->setPosition(position.x + (hand.x - position.x) * 1.18f,
+                      origin + (pose_ ? 11.f : 0.f) + (hand.y - position.y) * .32f);
+  body_->setPosition(position.x, origin);
   const Cell dir = FacingOffset(facing);
   const float step = motion_.step();
   const float lift = std::abs(step);
@@ -186,14 +197,14 @@ void ChefView::Draw(PlayerPosition position, Facing facing, Cell target) {
       shoes_[i]->setRotation(-dir.x * 9.f * swing);
     }
   }
-  shadow_->setPosition(position.x, position.y - 9);
-  shadow_->setScaleX(1.f - 0.09f * lift);
+  shadow_->setPosition(position.x, position.y - kFootOffset);
+  shadow_->setScaleX(1.16f - 0.09f * lift);
   const float angle = dir.x < 0 ? 180.f : -90.f * dir.y;
   impact_->setVisible(motion_.touching());
   impact_->setPosition(position.x, position.y);
   impact_->setRotation(angle);
   const float squash = motion_.compression();
-  body_->setScale(1 + 0.06f * squash, 1 - 0.09f * squash);
+  body_->setScale(scale * (1 + 0.06f * squash), scale * (1 - 0.09f * squash));
   body_->setRotation(2 * step);
   arrow_->setRotation(angle - 2 * step);
   arrow_->setPositionY(facing == Facing::Up ? 18 : 0);
