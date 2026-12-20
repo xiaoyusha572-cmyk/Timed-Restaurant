@@ -1,7 +1,7 @@
 #pragma once
 
 #include <deque>
-#include <map>
+#include "OrderFlow/order_sounds.h"
 #include "OrderFlow/level_scenes.h"
 #include "OrderFlow/order_flow.h"
 
@@ -33,10 +33,10 @@ class RoundHud {
     cocos2d::DrawNode* clock;
     cocos2d::Node* warning;
     cocos2d::Node* glow;
-    double expiredAt;
+    double retiredAt;
   };
   Ticket CreateTicket(const HudOrder& order, float width);
-  void MarkExpired(const Ticket& ticket);
+  void MarkClosed(const Ticket& ticket, bool served);
   void ShowBook(bool visible);
   void Play(const std::string& cue);
   void StopCues();
@@ -60,7 +60,8 @@ class RoundHud {
   std::vector<Ticket> tickets_;
   bool trial_, taught_, paused_ = false, finished_ = false, resumeAfterBook_ = false;
   cocos2d::Label* volumeText_;
-  std::map<std::string, int> cues_;
+  OrderSounds sounds_;
+  float bonusDelay_ = 0;
   int volume_ = 60;
   double timeLeft_ = 0, lastReject_ = 0;
   std::size_t announced_ = 0;

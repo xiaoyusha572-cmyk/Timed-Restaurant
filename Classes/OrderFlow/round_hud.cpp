@@ -1,10 +1,5 @@
 #include "OrderFlow/round_hud.h"
-#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32
-#include <mmsystem.h>
-#else
-#include "audio/include/AudioEngine.h"
-#endif
-
+#include "OrderFlow/kitchen_round.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -18,7 +13,10 @@ const Color3B red(174, 51, 39), blue(47, 93, 153), green(30, 105, 79);
 const Color3B orange(179, 82, 12), peach(246, 209, 163);
 constexpr float kFeedbackSeconds = 2.f;
 constexpr char kVolume[] = "kitchen.order.volume";
-constexpr char kTaught[] = "kitchen.tutorial.five.v2";
+std::string StarGoals() {
+  return "1 星  " + std::to_string(kStarScores[0]) + " 分      2 星  " +
+         std::to_string(kStarScores[1]) + " 分      3 星  " + std::to_string(kStarScores[2]) + " 分";
+}
 
 // 选关读分和结算存分共用同一个关卡编号。
 std::string BestKey(const ReviewLevel& level) {
@@ -141,7 +139,7 @@ void DrawLevelRecord(Node* card, const ReviewLevel& level, Color3B accent) {
 
 RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
     : bestKey_(BestKey(level)), trial_(trial),
-      taught_(trial || UserDefault::getInstance()->getBoolForKey(kTaught, false)) {
+      taught_(trial) {
   volume_ = UserDefault::getInstance()->getIntegerForKey(kVolume, 60);
   volume_ = std::max(0, std::min(100, volume_));
   root_ = Node::create();
@@ -191,12 +189,14 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
   reward_->setVisible(false);
   Box(reward_, -142, -35, 284, 66, cocoa, 22);
   Box(reward_, -140, -29, 280, 58, kGold, 20);
-  Box(reward_, -135, -24, 270, 48, red, 16);
-  rewardText_ = Text(reward_, " ", 30, 4, 1, cream);
+  Box(reward_, -135, -24, 270, 48, cocoa, 16);
+  rewardText_ = Text(reward_, " ", 30, 4, 1, kMint);
   tutorial_ = Sheet(root_, 650, 392, "开张啦！");
   Text(tutorial_, "目标任务：150 秒内合作得到 75 分，成功出餐才计分。", 20, 480, 451, brown);
-  Text(tutorial_, "请按照页面上方的制作流程来制作每一道菜，", 19, 480, 390, brown);
-  Text(tutorial_, "完成后将餐盘送至出餐口出餐，即可获得相应的分数。", 19, 480, 355, brown);
+  Box(tutorial_, 241, 397, 478, 37, {255, 229, 186});
+  Text(tutorial_, StarGoals(), 17, 480, 416, cocoa);
+  Text(tutorial_, "请按照页面上方的制作流程来制作每一道菜，", 19, 480, 371, brown);
+  Text(tutorial_, "完成后将餐盘送至出餐口出餐，即可获得相应的分数。", 19, 480, 342, brown);
   Text(tutorial_, "移动：P1  WASD      P2  方向键", 17, 480, 300, cocoa);
   Text(tutorial_, "交互：P1  E      P2  /          菜谱：F1", 17, 480, 268, cocoa);
   Button(tutorial_, "跳过  Esc", 355, 215, 180, peach, [this] { HandleKey(Key::KEY_ESCAPE); });
@@ -214,7 +214,7 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
   Button(pause_, "静音 / 恢复", 634, 381, 122, kMint, [this] {
     SetVolume(volume_ ? 0 : UserDefault::getInstance()->getIntegerForKey("kitchen.order.previous", 60));
   });
-  Text(pause_, "星级目标    1 星 75 分     2 星 105 分     3 星 130 分", 16, 480, 168, cocoa);
+  Text(pause_, "星级目标    " + StarGoals(), 16, 480, 168, cocoa);
   Button(pause_, "继续游戏  P", 363, 305, 210, kGold, [this] { HandleKey(Key::KEY_P); });
   Button(pause_, "菜谱速查  F1", 597, 305, 210, kMint, [this] { ShowBook(true); });
 
@@ -230,7 +230,8 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
       Text(book_, CookingSteps(part), 16, 356, line, brown, 0);
       line -= 24;
     }
-    Text(book_, PlatingHint(recipe), 16, 726, y, green);
+    const bool available = CanCook(level.layout, recipe);
+    Text(book_, available ? PlatingHint(recipe) : "本图无法制作", 16, 726, y, available ? green : red);
     y -= 80;
   }
   Text(book_, "双蒸菜共用一口锅，分两轮各蒸 4 秒。每份食材按箭头顺序加工。", 17, 480, 177, cocoa);
@@ -245,7 +246,7 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
   stats_ = Text(result_, " ", 18, 480, 339, green);
   record_ = Text(result_, " ", 17, 480, 295, brown);
   for (Node* sheet : {pause_, result_}) {
-    Button(sheet, "重新开始  R", 363, 234, 210, peach, [this] { HandleKey(Key::KEY_R); });
+    Button(sheet, "重新开始游戏  R", 363, 234, 210, peach, [this] { HandleKey(Key::KEY_R); });
     Button(sheet, trial ? "返回编辑  Esc" : "返回选关  Esc", 597, 234, 210, kMint,
            [this] { HandleKey(Key::KEY_ESCAPE); });
   }
@@ -268,6 +269,7 @@ void RoundHud::ShowBook(bool visible) {
   book_->setVisible(visible);
   if (resumeAfterBook_) toggle_();
   pause_->setVisible(paused_ && !visible);
+  Play(visible ? "book" : "back");
 }
 
 bool RoundHud::HandleKey(Key key) {
@@ -275,9 +277,6 @@ bool RoundHud::HandleKey(Key key) {
     if (key == Key::KEY_ENTER || key == Key::KEY_ESCAPE || key == Key::KEY_P) {
       taught_ = true;
       tutorial_->setVisible(false);
-      auto* prefs = UserDefault::getInstance();
-      prefs->setBoolForKey(kTaught, true);
-      prefs->flush();
       toggle_();
     }
     return true;
@@ -290,54 +289,34 @@ bool RoundHud::HandleKey(Key key) {
   if (key == Key::KEY_ESCAPE) { StopCues(); leave_(); }
   else if (paused_ && key == Key::KEY_LEFT_ARROW) SetVolume(volume_ - 20);
   else if (paused_ && key == Key::KEY_RIGHT_ARROW) SetVolume(volume_ + 20);
-  else if (key == Key::KEY_R) { Reset(); restart_(); }
+  else if (key == Key::KEY_R) {
+    Reset();
+    taught_ = trial_;
+    restart_();
+    if (!taught_) {
+      tutorial_->setVisible(true);
+      toggle_();
+    }
+  }
   else if (key == Key::KEY_F1) ShowBook(true);
-  else if (key == Key::KEY_P && !finished_) toggle_();
+  else if (key == Key::KEY_P && !finished_) {
+    toggle_();
+    Play(paused_ ? "pause" : "resume");
+  }
   else return false;
   return true;
 }
 
-// Keep the C module's short cues separate from B's station loops.
 void RoundHud::Play(const std::string& cue) {
-  if (!volume_) return;
-  const auto file = "OrderCues/" + cue + ".mp3";
-  if (!FileUtils::getInstance()->isFileExist(file)) return;
-#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32
-  // The bundled Win32 OpenAL and MP3 DLLs require the retired VC110 runtime.
-  const std::wstring alias = L"kitchen_" + std::wstring(cue.begin(), cue.end());
-  auto send = [](const std::wstring& command) {
-    return mciSendStringW(command.c_str(), nullptr, 0, nullptr) == 0;
-  };
-  if (!cues_.count(cue)) {
-    const auto path = FileUtils::getInstance()->fullPathForFilename(file);
-    int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, nullptr, 0);
-    if (count < 2 || path.find('"') != std::string::npos) return;
-    std::wstring wide(count, 0);
-    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, &wide[0], count)) return;
-    wide.pop_back();
-    if (!send(L"open \"" + wide + L"\" type mpegvideo alias " + alias)) return;
-    cues_[cue] = 1;
-  }
-  if (send(L"setaudio " + alias + L" volume to " + std::to_wstring(volume_ * 10)))
-    send(L"play " + alias + L" from 0");
-#else
-  auto prev = cues_.find(cue);
-  if (prev != cues_.end()) AudioEngine::stop(prev->second);
-  const int id = AudioEngine::play2d(file, false, volume_ / 100.f);
-  if (id != AudioEngine::INVALID_AUDIO_ID) cues_[cue] = id;
-#endif
+  auto channel = OrderSounds::Order;
+  if (cue == "serve" || cue == "reject") channel = OrderSounds::Service;
+  if (cue == "bonus") channel = OrderSounds::Reward;
+  sounds_.Play(cue, volume_, channel);
 }
 
 void RoundHud::StopCues() {
-  for (const auto& cue : cues_) {
-#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32
-    const auto alias = L"close kitchen_" + std::wstring(cue.first.begin(), cue.first.end());
-    mciSendStringW(alias.c_str(), nullptr, 0, nullptr);
-#else
-    AudioEngine::stop(cue.second);
-#endif
-  }
-  cues_.clear();
+  bonusDelay_ = 0;
+  sounds_.Stop();
 }
 
 void RoundHud::SetVolume(int value) {
@@ -357,6 +336,8 @@ void RoundHud::Interaction(unsigned player, const std::string& message,
                            const DeliveryResult& result, Vec2 exit) {
   // 普通操作短暂提示，出餐时多留一点时间看分数。
   Fit(message_[player], message.empty() ? " " : message, 295);
+  const bool rejected = result.status != DeliveryStatus::None && result.status != DeliveryStatus::Served;
+  message_[player]->setColor(rejected ? red : green);
   messageLeft_[player] = result.status == DeliveryStatus::None ? 1.2f : kFeedbackSeconds;
   if (result.status == DeliveryStatus::None) return;
   if (result.status != DeliveryStatus::Served) {
@@ -364,7 +345,7 @@ void RoundHud::Interaction(unsigned player, const std::string& message,
       lastReject_ = timeLeft_;
       Play("reject");
       for (auto& t : tickets_) {
-        if (t.expiredAt >= 0 || t.node->getNumberOfRunningActions()) continue;
+        if (t.retiredAt >= 0 || t.node->getNumberOfRunningActions()) continue;
         t.node->runAction(Sequence::create(MoveBy::create(.06f, {-4, 0}),
             MoveBy::create(.10f, {8, 0}), MoveBy::create(.06f, {-4, 0}), nullptr));
       }
@@ -372,7 +353,7 @@ void RoundHud::Interaction(unsigned player, const std::string& message,
     return;
   }
   Play("serve");
-  if (result.bonus) Play("bonus");
+  if (result.bonus) bonusDelay_ = .22f;  // 等出餐声响起再补连单声。
   if (!result.playerPoints[0] || !result.playerPoints[1]) return;
   auto* flag = Node::create();
   rail_->addChild(flag, 6);
@@ -463,7 +444,7 @@ RoundHud::Ticket RoundHud::CreateTicket(const HudOrder& order, float width) {
   return {order.id, card, seconds, fill, clock, warning, glow, -1};
 }
 
-void RoundHud::MarkExpired(const Ticket& ticket) {
+void RoundHud::MarkClosed(const Ticket& ticket, bool served) {
   ticket.warning->setVisible(false);
   ticket.fill->setVisible(false);
   ticket.clock->setVisible(false);
@@ -473,13 +454,27 @@ void RoundHud::MarkExpired(const Ticket& ticket) {
   ticket.node->addChild(veil, 3);
   Box(veil, 0, 0, w, 100, {220, 218, 211}, 9, .48f);
   const float x = w * .5f + 12;
-  Box(veil, x-62, 21, 124, 43, red, 12);
+  if (!served) {
+    const float center = w * .5f;
+    Box(veil, center-37, 34, 74, 29, red, 9);
+    Box(veil, center-35, 36, 70, 25, cream, 7);
+    Text(veil, "已超时", 15, center, 49, red);
+    return;
+  }
+  Box(veil, x-62, 21, 124, 43, green, 12);
   Box(veil, x-59, 24, 118, 37, cream, 9);
-  Text(veil, "已超时", 23, x, 43, red);
+  Text(veil, "已出餐", 22, x+10, 43, green);
+  {
+    auto* tick = DrawNode::create();
+    veil->addChild(tick);
+    tick->drawSegment({x-48,43}, {x-42,37}, 2, Color4F(green));
+    tick->drawSegment({x-42,37}, {x-31,50}, 2, Color4F(green));
+  }
 }
 
 void RoundHud::TickFeedback(float seconds) {
   if (paused_) return;
+  if (bonusDelay_ > 0 && (bonusDelay_ -= seconds) <= 0) Play("bonus");
   for (unsigned i = 0; i < 2; ++i) {
     if (messageLeft_[i] > 0 && (messageLeft_[i] -= seconds) <= 0)
       message_[i]->setString(" ");
@@ -491,6 +486,7 @@ void RoundHud::TickFeedback(float seconds) {
   if (pending_.empty()) return;
   Fit(feedback_, pending_.front().first, 415);
   feedback_->setColor(pending_.front().second);
+  if (pending_.front().second == red) feedback_->setScale(.78f);
   pending_.pop_front();
   feedbackLeft_ = kFeedbackSeconds;
 }
@@ -500,7 +496,7 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
   if (!paused_ && hud.status == RoundStatus::Paused) StopCues();
   paused_ = hud.status == RoundStatus::Paused;
   timeLeft_ = hud.remainingSeconds;
-  if (hud.status == RoundStatus::Running && hud.orders.size() > announced_) {
+  if (taught_ && hud.status == RoundStatus::Running && hud.orders.size() > announced_) {
     Play("new");
     announced_ = hud.orders.size();
   }
@@ -509,13 +505,13 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
     button->setEnabled(hud.status == RoundStatus::Running);
   const int sec = static_cast<int>(std::ceil(hud.remainingSeconds));
   if (sec != lastSecond_) {
-    if (sec > 0 && sec <= 15 && !paused_) Play("tick");
+    if (sec > 0 && sec <= 3 && !paused_) Play("tick");
     lastSecond_ = sec;
     char time[20];
     std::snprintf(time, sizeof(time), "%02d:%02d", sec/60, sec%60);
     timer_->setString(time);
     timer_->setColor(sec <= 10 ? Color3B(255, 136, 126) :
-                     sec <= 30 ? Color3B(255, 177, 79) : cream);
+                     sec <= 30 ? Color3B(255, 177, 79) : kGold);
     if (sec <= 3 && sec > 0)
       timer_->runAction(Sequence::create(ScaleTo::create(.1f, 1.14f), ScaleTo::create(.2f, 1), nullptr));
   }
@@ -557,38 +553,36 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
     return;
   }
 
-  // The order is already invalid for delivery. Only its picture stays for two game seconds.
+  // 先给在做的订单留位置。新单补进来时，旧卡不能把四张卡挤成五张。
   auto ticketFor = [&](OrderId id) {
     return std::find_if(tickets_.begin(), tickets_.end(),
         [id](const Ticket& t) { return t.id == id; });
   };
-  unsigned visible = 0;
+  unsigned visible = static_cast<unsigned>(std::count_if(hud.orders.begin(), hud.orders.end(),
+      [](const HudOrder& order) { return order.status == OrderStatus::Active; }));
   for (const auto& order : hud.orders) {
-    if (order.status == OrderStatus::Active) {
-      ++visible;
-      continue;
-    }
+    if (order.status == OrderStatus::Active) continue;
     auto found = ticketFor(order.id);
     if (found == tickets_.end()) continue;
-    if (order.status == OrderStatus::Expired) {
-      if (found->expiredAt < 0) {
-        found->expiredAt = timeLeft_;
-        MarkExpired(*found);
+    const bool served = order.status == OrderStatus::Served;
+    if (found->retiredAt < 0) {
+      found->retiredAt = timeLeft_;
+      MarkClosed(*found, served);
+      if (served) {
+        pending_.emplace_back("成功出餐  " + order.recipe.name + "  " +
+                              std::to_string(order.recipe.points) + " 分", green);
+      } else {
         Play("expired");
         pending_.emplace_back("已超时  " + order.recipe.name, red);
       }
-      if (found->expiredAt - timeLeft_ < kFeedbackSeconds) {
-        ++visible;
-        continue;
-      }
-    } else if (order.status == OrderStatus::Served) {
-      pending_.emplace_back("成功出餐  " + order.recipe.name + "  " +
-                            std::to_string(order.recipe.points) + " 分", green);
+    }
+    if (visible < kMaxOrders && found->retiredAt - timeLeft_ < (served ? .4 : kFeedbackSeconds)) {
+      ++visible;
+      continue;
     }
     found->node->removeFromParent();
     tickets_.erase(found);
   }
-  // A replacement can open immediately while four cards are still visible.
   const float pitch = 936.f / std::max(3u, visible);
   const float width = std::max(224.f, pitch - 10);
   unsigned pos = 0;
@@ -598,10 +592,10 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
     const Vec2 dest(17 + pitch * pos++, 560);
     if (found != tickets_.end() && found->node->getContentSize().width != width) {
       found->node->removeFromParent();
-      const double expiredAt = found->expiredAt;
+      const double retiredAt = found->retiredAt;
       *found = CreateTicket(order, width);
-      found->expiredAt = expiredAt;
-      if (expiredAt >= 0) MarkExpired(*found);
+      found->retiredAt = retiredAt;
+      if (retiredAt >= 0) MarkClosed(*found, order.status == OrderStatus::Served);
       found->node->setPosition(dest);
     }
     if (found == tickets_.end()) {
@@ -613,7 +607,7 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
     ticket.node->setScaleX((pitch - 10) / width);
     if (ticket.node->getPosition() != dest && !ticket.node->getNumberOfRunningActions())
       ticket.node->runAction(MoveTo::create(.2f, dest));
-    if (ticket.expiredAt >= 0) continue;
+    if (ticket.retiredAt >= 0) continue;
     const float ratio = static_cast<float>(order.remainingSeconds / order.timeLimit);
     const Color3B tint = ratio <= .1f ? red : ratio <= .3f ? orange : green;
     ticket.fill->setScaleX(ratio);
@@ -640,9 +634,13 @@ void RoundHud::Finish(const HudSnapshot& hud) {
     if (order.status == OrderStatus::Served) ++served;
     if (order.status == OrderStatus::Expired) ++expired;
   }
-  Fit(outcome_, "团队 " + std::to_string(total) + " 分    " +
-      (hud.targetReached ? std::to_string(RoundStars(total)) + " 星达标" :
-                           "还差 " + std::to_string(hud.targetScore - total) + " 分达标"), 570);
+  const int stars = RoundStars(total);
+  std::string goal = hud.targetReached ? std::to_string(stars) + " 星达标" :
+      "还差 " + std::to_string(hud.targetScore - total) + " 分达标";
+  if (hud.targetReached && stars < 3)
+    goal += " · 距下一星差 " + std::to_string(kStarScores[stars] - total) + " 分";
+  outcome_->setColor(hud.targetReached ? green : red);
+  Fit(outcome_, "团队 " + std::to_string(total) + " 分    " + goal, 570);
   Fit(breakdown_[0], "P1 贡献 " + std::to_string(hud.playerPoints[0]), 132);
   Fit(breakdown_[1], "P2 贡献 " + std::to_string(hud.playerPoints[1]), 132);
   Fit(breakdown_[2], "连单奖 " + std::to_string(hud.bonusTotal), 132);

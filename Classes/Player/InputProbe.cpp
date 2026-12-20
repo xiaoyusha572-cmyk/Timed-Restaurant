@@ -209,8 +209,8 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
 
     label->setVisible(false);
     hud = std::make_shared<screen::RoundHud>(scene, selected, trial);
-    auto* shortcuts = screen::Text(scene, trial ? "R  重开    Esc  返回编辑"
-                              : "R  重开    Esc  返回选关",
+    auto* shortcuts = screen::Text(scene, trial ? "R  重新开始游戏    Esc  返回编辑"
+                              : "R  重新开始游戏    Esc  返回选关",
                  15, 912, 100, screen::kMint, 1);
     auto* feedback_controls = screen::Text(
         scene, "M 工位音效：开   V 加工动画：开", 15, 174, 100, screen::kPaper);
