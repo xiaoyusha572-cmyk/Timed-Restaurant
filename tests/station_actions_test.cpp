@@ -49,6 +49,7 @@ int main() {
     assert(delivery.status == DeliveryStatus::PlateUnavailable);
     assert(hands.HeldItem(two) == cucumber);
     assert(use(two, '9') == "已装盘");
+    assert(ActionHint(stations, 9, 0) == "取盘 · 缺皮蛋 → 切");
     assert(event.station == 9 && event.accepted && event.status == InteractionStatus::Plated);
     // Leave P2's plate on 9 while P1 prepares a separate plate on 12.
     assert(use(one, '5') == "已取走");
@@ -56,6 +57,7 @@ int main() {
     assert(use(one, '6') == "切好了，可以取走");
     assert(use(one, '6') == "已取走");
     assert(use(one, 'P') == "已装盘" && event.station == 12);
+    assert(ActionHint(stations, 12, 0) == "取盘 · 缺黄瓜 → 切");
     assert(use(two, 'P') == "已取走");
     const int other = hands.HeldItem(two);
     assert(use(two, '9') == "工位已占用");
@@ -84,7 +86,9 @@ int main() {
     assert(b->front().ingredient == Ingredient::CenturyEgg);
     assert(a->front().contributions.platedBy == 1);
     assert(b->front().contributions.platedBy == 0);
-    assert(use(one, 'S') == "做法不符，餐盘已保留");
+    assert(HeldName(stations, plate).find("黄瓜已装盘 · 缺皮蛋 → 切") == 0);
+    assert(use(one, 'S') == "还缺皮蛋 → 切，餐盘已保留");
+    assert(round.GetHud().score == 0 && delivery.status == DeliveryStatus::InvalidRecipe);
     assert(event.station == 10 && !event.accepted);
     assert(hands.HeldItem(one) == plate && round.Stations().GetPlate(plate));
     // P2 先把另一盘放回 B 台，腾出手再拿 A 台的成品。
@@ -97,6 +101,7 @@ int main() {
     assert(use(one, '6') == "切好了，可以取走");
     assert(use(one, '6') == "已取走");
     assert(use(one, '9') == "已装盘");
+    assert(ActionHint(stations, 9, 0) == "取盘 · 皮蛋拌黄瓜");
     assert(use(two, '9') == "已取走");
     assert(hands.HeldItem(two) == plate);
     assert(HeldName(round.Stations(), plate).find("皮蛋拌黄瓜") == 0);
@@ -149,6 +154,58 @@ int main() {
     assert(use(two, '8') == "已丢弃手里的物品");
     assert(event.accepted && event.station == 8 && event.status == InteractionStatus::Discarded);
     assert(hands.HeldItem(two) == kEmptyHand && !stations.GetIngredient(ribs));
-    assert(round.GetHud().score == 0);
+    const auto afterBin = round.GetHud();
+    assert(afterBin.score == 0 && afterBin.playerPoints == PlayerPoints{} &&
+           afterBin.bonusTotal == 0 && afterBin.streak == 0);
+
+    // P1 暂放生排骨，P2 全程加工并出餐，暂放不分走 P2 的分。
+    assert(use(one, '1') == "已取走");
+    assert(use(one, 'P') == "已暂放生料，空手可取");
+    assert(use(two, 'P') == "已取走");
+    assert(use(two, '7') == "加热 3 秒熟，6 秒烧焦");
+    round.Advance(3);
+    assert(use(two, '7') == "已取走");
+    assert(use(two, 'P') == "已装盘");
+    assert(use(two, 'P') == "已取走");
+    assert(use(two, 'S').find("已交付") == 0);
+    assert((round.GetHud().playerPoints == PlayerPoints{{0, 20}}));
+    assert(round.GetHud().score == 20 && round.GetHud().streak == 0);
+
+    // 两张图都用实际工位逐菜走一遍。换人出餐只转移最后的 2 分。
+    for (const auto& recipe : Recipes()) {
+      for (Player cook : {one, two}) {
+        hands.Reset();
+        assert(round.Start({150, 75, {{recipe.id, 90}}, {}}, ScoringMode::Streak));
+        const Player server = cook == one ? two : one;
+        for (const auto& part : recipe.ingredients) {
+          const char supply = part.ingredient == Ingredient::Ribs ? '1' :
+              part.ingredient == Ingredient::Eggplant ? '2' :
+              part.ingredient == Ingredient::Kabocha ? '3' :
+              part.ingredient == Ingredient::CenturyEgg ? '5' : 'C';
+          assert(use(cook, supply) == "已取走");
+          for (auto step : part.steps) {
+            const char station = step == Step::Chop ? '6' : step == Step::Heat ? '7' : '4';
+            use(cook, station);
+            assert(event.accepted);
+            if (step == Step::Chop) {
+              use(cook, station);
+              assert(event.status == InteractionStatus::Chopped);
+            } else {
+              round.Advance(step == Step::Heat ? 3 : 4);
+            }
+            assert(use(cook, station) == "已取走");
+          }
+          assert(use(cook, '9') == "已装盘");
+        }
+        assert(use(server, '9') == "已取走");
+        const auto dish = hands.HeldItem(server);
+        assert(use(server, 'S').find("接力完成") == 0);
+        assert(!stations.GetPlate(dish) && delivery.points == recipe.points);
+        assert(delivery.playerPoints[static_cast<unsigned>(cook)] == recipe.points - 2);
+        assert(delivery.playerPoints[static_cast<unsigned>(server)] == 2);
+        assert(use(server, 'S') == "请先拿到餐盘");
+        assert(round.GetHud().score == recipe.points && round.GetHud().bonusTotal == 0);
+      }
+    }
   }
 }

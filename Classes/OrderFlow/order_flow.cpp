@@ -72,7 +72,6 @@ const Recipe* FindRecipe(const std::string& id) {
 
 namespace {
 
-constexpr std::size_t kMaxOrders = 4;
 constexpr double kStreakWindowSeconds = 20.0;
 
 bool IsPositiveDuration(double seconds) {
@@ -116,6 +115,21 @@ const Recipe* RecognizeRecipe(const Plate& plate) {
     const auto found = std::find_if(recipes.begin(), recipes.end(),
         [&plate](const Recipe& recipe) { return MatchesRecipe(plate, recipe); });
     return found == recipes.end() ? nullptr : &*found;
+}
+
+PlateGuide InspectPlate(const Plate& plate) {
+    if (const auto* dish = RecognizeRecipe(plate)) return {dish, nullptr};
+    // 双食材的菜可以从任意一份开始，烤排骨和蒸排骨要分开认。
+    if (plate.size() == 1) {
+        for (const auto& dish : Recipes()) {
+            if (dish.ingredients.size() != 2) continue;
+            for (int i = 0; i < 2; ++i) {
+                if (MatchesIngredient(plate.front(), dish.ingredients[i]))
+                    return {&dish, &dish.ingredients[1 - i]};
+            }
+        }
+    }
+    return {nullptr, nullptr};
 }
 
 // 开局前检查设置和整局的订单，全部有效才开始新的一局。

@@ -176,6 +176,10 @@ void CheckOrders() {
 }
 
 void CheckRecipes() {
+  Check(!InspectPlate({}).recipe &&
+        !InspectPlate({{Ingredient::Eggplant, IngredientState::Prepared, {Step::Steam}}}).recipe &&
+        !InspectPlate({{Ingredient::Ribs, IngredientState::Burned, {Step::Heat}}}).recipe,
+        "No suggestions for empty, incorrectly processed or burned food");
   const int points[] = {20, 25, 25, 40, 30};
   Check(Recipes().size() == 5, "Five recipes");
   unsigned index = 0;
@@ -196,6 +200,14 @@ void CheckRecipes() {
         for (auto step : part.steps) log.processing.push_back({step, cook});
         log.platedBy = cook;
         log.suppliedBy = 1 - cook;
+      }
+      const auto ready = InspectPlate(plate);
+      Check(ready.recipe == &recipe && !ready.missing, "Full plate is ready");
+      if (pair) {
+        const auto half = InspectPlate({plate[cook]});
+        Check(half.recipe == &recipe && half.missing == &recipe.ingredients[1 - cook],
+              "Each first ingredient suggests its matching portion and steps");
+        Check(!InspectPlate({plate[cook], plate[cook]}).recipe, "No hint for duplicate portions");
       }
       OrderFlow flow;
       Check(flow.Start({100, 75, {{recipe.id, 20}, {recipe.id, 20}}, {}}), "Start dish");
@@ -237,6 +249,13 @@ void CheckRecipes() {
       const auto solo = flow.SubmitPlate(plate, take, cook);
       Check(solo.playerPoints[cook] == recipe.points && solo.playerPoints[1 - cook] == 0,
             "Supply alone earns nothing");
+      // 五道菜都交换一次分工，负责加工的人只拿加工分。
+      Check(flow.Restart(), "Restart before exchanging roles");
+      for (auto& item : plate) item.contributions.platedBy = 1 - cook;
+      const auto relay = flow.SubmitPlate(plate, take, 1 - cook);
+      const int finish = pair ? 10 : 6;
+      Check(relay.playerPoints[1 - cook] == finish && relay.playerPoints[cook] == recipe.points - finish &&
+            flow.GetHud().score == recipe.points, "Split processing from plating and serving");
       flow.Restart();
       flow.Advance(20);
       consumed = false;

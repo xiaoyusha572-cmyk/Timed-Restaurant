@@ -49,8 +49,9 @@ struct IngredientRequirement {
 constexpr int kPlatingPoints = 4;
 constexpr int kServingPoints = 2;
 // 150 秒正式关卡按实测的三、四、五单得分分档。
+constexpr int kStarScores[] = {75, 105, 130};
 inline int RoundStars(int score) {
-    return score >= 130 ? 3 : score >= 105 ? 2 : score >= 75 ? 1 : 0;
+    return score >= kStarScores[2] ? 3 : score >= kStarScores[1] ? 2 : score >= kStarScores[0] ? 1 : 0;
 }
 
 using PlayerPoints = std::array<int, 2>;
@@ -66,6 +67,12 @@ struct Recipe {
 const std::vector<Recipe>& Recipes();
 const Recipe* FindRecipe(const std::string& id);
 const Recipe* RecognizeRecipe(const Plate& plate);
+// 只用来提示怎么补齐餐盘，能不能交单仍由 SubmitPlate 判断。
+struct PlateGuide {
+    const Recipe* recipe;
+    const IngredientRequirement* missing;
+};
+PlateGuide InspectPlate(const Plate& plate);
 const char* IngredientName(Ingredient ingredient);
 const char* StepName(Step step);
 std::string CookingSteps(const IngredientRequirement& part);
@@ -110,6 +117,7 @@ struct DeliveryResult {
     PlayerPoints playerPoints;
 };
 
+constexpr std::size_t kMaxOrders = 4;
 struct HudOrder {
     OrderId id;
     Recipe recipe;

@@ -339,7 +339,25 @@ void DrawStation(DrawNode& draw, DrawNode& overlay, const StationSnapshot& s,
 
   const bool processing = s.processing == ProcessingStage::Heating ||
                           s.processing == ProcessingStage::Steaming;
-  if (processing || s.processing == ProcessingStage::Ready || s.burnWarning) {
+  if (s.kind == StationKind::Plating && s.item != kNoFoodItem) {
+    // 暂放的生料不算装盘。半盘右上角显示还要补的那份食材。
+    if (const auto* plate = food.GetPlate(s.item)) {
+      const auto guide = InspectPlate(*plate);
+      if (guide.missing) {
+        overlay.drawDot({12, 11}, 6.7f, kInk);
+        overlay.drawDot({12, 11}, 6.0f, kIvory);
+        FoodIcon(overlay, guide.missing->ingredient, {12, 11}, 4.7f);
+        overlay.drawSegment({0, 11}, {4, 11}, .8f, kInk);
+        overlay.drawSegment({2, 9}, {2, 13}, .8f, kInk);
+      } else if (guide.recipe) {
+        StatusMark(overlay, {14, 13}, kGreen, '+');
+      } else {
+        StatusMark(overlay, {14, 13}, kRed, '!');
+      }
+    } else {
+      StatusMark(overlay, {14, 13}, kAmber, 't');
+    }
+  } else if (processing || s.processing == ProcessingStage::Ready || s.burnWarning) {
     const auto color = s.burnWarning ? kAmber :
                        processing ? kBlue : kGreen;
     overlay.drawSolidRect({-12, -9}, {12, -5}, kInk);
@@ -349,7 +367,7 @@ void DrawStation(DrawNode& draw, DrawNode& overlay, const StationSnapshot& s,
   } else if (s.processing == ProcessingStage::Burned) {
     StatusMark(overlay, {14, 13}, kRed, 'x');
   } else if (s.item != kNoFoodItem) {
-    StatusMark(overlay, {14, 13}, kAmber, s.kind == StationKind::Plating ? '+' : 't');
+    StatusMark(overlay, {14, 13}, kAmber, 't');
   }
   if (!extras) return;
   if (s.processing == ProcessingStage::Heating) {

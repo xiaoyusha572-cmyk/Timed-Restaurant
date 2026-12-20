@@ -115,7 +115,11 @@ std::string ActionHint(const FoodStations& stations, int id, int hand) {
     const bool parked = stations.GetIngredient(state.item) != nullptr;
     if (!hand) {
       if (parked) return "取回生料";
-      return state.item ? "取餐盘" : "装盘台空";
+      const auto* plate = stations.GetPlate(state.item);
+      if (!plate) return "装盘台空";
+      const auto guide = InspectPlate(*plate);
+      if (guide.missing) return "取盘 · 缺" + CookingSteps(*guide.missing);
+      return guide.recipe ? "取盘 · " + guide.recipe->name : "取盘 · 做法不符";
     }
     if (parked) return "台上已有生料";
     if (stations.GetPlate(hand)) return state.item ? "已有餐盘" : "放回餐盘";
@@ -150,8 +154,11 @@ std::string HeldName(const FoodStations& stations, int id) {
   if (id == kEmptyHand) return "空";
   const auto tag = " #" + std::to_string(id);
   if (const auto* plate = stations.GetPlate(id)) {
-    const auto* recipe = RecognizeRecipe(*plate);
-    if (recipe) return recipe->name + tag;
+    const auto guide = InspectPlate(*plate);
+    if (guide.missing)
+      return std::string(IngredientName(plate->front().ingredient)) + "已装盘 · 缺" +
+             CookingSteps(*guide.missing) + tag;
+    if (guide.recipe) return guide.recipe->name + tag;
     std::string name = "餐盘 ";
     for (std::size_t i = 0; i < plate->size() && i < 2; ++i) {
       if (i) name += "＋";
@@ -187,6 +194,13 @@ std::string InteractAt(KitchenRound& round, PlayerHands& hands, Player player,
       const auto result = round.SubmitHeldPlate(actor, request.held_item_id);
       if (delivery) *delivery = result;
       feedback = DeliveryFeedback(result);
+      if (result.status == DeliveryStatus::InvalidRecipe) {
+        const auto* plate = round.Stations().GetPlate(request.held_item_id);
+        if (plate) {
+          const auto guide = InspectPlate(*plate);
+          if (guide.missing) feedback = "还缺" + CookingSteps(*guide.missing) + "，餐盘已保留";
+        }
+      }
       const bool served = result.status == DeliveryStatus::Served;
       if (event) event->accepted = served;
       return {served, kEmptyHand};
