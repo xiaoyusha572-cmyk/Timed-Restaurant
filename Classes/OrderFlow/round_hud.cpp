@@ -18,7 +18,7 @@ const Color3B red(174, 51, 39), blue(47, 93, 153), green(30, 105, 79);
 const Color3B orange(179, 82, 12), peach(246, 209, 163);
 constexpr float kFeedbackSeconds = 2.f;
 constexpr char kVolume[] = "kitchen.order.volume";
-constexpr char kTaught[] = "kitchen.tutorial.five.v1";
+constexpr char kTaught[] = "kitchen.tutorial.five.v2";
 
 void Fit(Label* label, const std::string& text, float width) {
   if (label->getString() == text) return;
@@ -181,11 +181,11 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
   Box(reward_, -135, -24, 270, 48, red, 16);
   rewardText_ = Text(reward_, " ", 30, 4, 1, cream);
   tutorial_ = Sheet(root_, 650, 392, "开张啦！");
-  Text(tutorial_, "150 秒内合作拿到 75 分，成功出餐才计分", 19, 480, 460, brown);
-  Dish(tutorial_, Recipes().front(), 480, 407, 1.4f);
-  Text(tutorial_, "取排骨  →  烤 3 秒  →  装盘  →  取盘送到出餐口", 20, 480, 354, brown);
-  Text(tutorial_, "两份食材分别加工后，组合装盘，出餐", 18, 480, 310, green);
-  Text(tutorial_, "P1  WASD + E      P2  方向键 + /      F1  菜谱", 16, 480, 274, cocoa);
+  Text(tutorial_, "目标任务：150 秒内合作得到 75 分，成功出餐才计分。", 20, 480, 451, brown);
+  Text(tutorial_, "请按照页面上方的制作流程来制作每一道菜，", 19, 480, 390, brown);
+  Text(tutorial_, "完成后将餐盘送至出餐口出餐，即可获得相应的分数。", 19, 480, 355, brown);
+  Text(tutorial_, "移动：P1  WASD      P2  方向键", 17, 480, 300, cocoa);
+  Text(tutorial_, "交互：P1  E      P2  /          菜谱：F1", 17, 480, 268, cocoa);
   Button(tutorial_, "跳过  Esc", 355, 215, 180, peach, [this] { HandleKey(Key::KEY_ESCAPE); });
   Button(tutorial_, "开始营业  Enter", 585, 215, 210, kGold, [this] { HandleKey(Key::KEY_ENTER); });
 
@@ -504,9 +504,17 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
     Fit(score_[i], std::to_string(hud.playerPoints[i]) + " 分", 105);
   if (hud.score > lastScore_) {
     const auto& delivery = hud.lastDelivery;
-    if (delivery.bonus > 0) {
-      Fit(rewardText_, "连单×" + std::to_string(hud.streak) + "，+" +
-          std::to_string(delivery.bonus) + "！", 254);
+    // 每次出餐都在中间提示，连单时把额外奖励放在第二行。
+    if (delivery.status == DeliveryStatus::Served) {
+      std::string message = "出餐成功  +" + std::to_string(delivery.points) + " 分";
+      if (delivery.bonus > 0) {
+        message += "\n连单 ×" + std::to_string(hud.streak) + "  额外 +" +
+                   std::to_string(delivery.bonus) + " 分";
+      }
+      rewardText_->setAlignment(TextHAlignment::CENTER);
+      rewardText_->setString(message);
+      const auto size = rewardText_->getContentSize();
+      rewardText_->setScale(std::min(1.f, std::min(254.f / size.width, 46.f / size.height)));
       reward_->stopAllActions();
       reward_->setScale(.75f);
       reward_->setVisible(true);
