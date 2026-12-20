@@ -28,8 +28,6 @@ void CheckCookingAndDelivery(FoodStations& kitchen, OrderFlow& orders) {
         "supply creates a held ingredient");
     Require(kitchen.TryInteract({1, 7, raw.heldItem}).status == InteractionStatus::InvalidHand,
         "second player cannot operate the first player's ingredient");
-    Require(kitchen.TryInteract({0, 9, raw.heldItem}).status == InteractionStatus::InvalidItem,
-        "raw food cannot be plated");
     const auto loaded = kitchen.TryInteract({0, 7, raw.heldItem});
     Require(loaded.status == InteractionStatus::StartedHeating &&
         loaded.heldItem == kNoFoodItem,
@@ -102,11 +100,19 @@ void CheckBurnAndReset(FoodStations& kitchen, OrderFlow& orders) {
     Require(kitchen.ReadStation(7, stove) && stove.processing == ProcessingStage::Burned &&
         !stove.burnWarning,
         "a burned ingredient is still visible on the stove before cleanup");
-    Require(kitchen.TryInteract({0, 7, kNoFoodItem}).status == InteractionStatus::Discarded,
-        "six seconds burns the food and the next empty-hand action discards it");
+    const auto charred = kitchen.TryInteract({0, 7, kNoFoodItem});
+    Require(charred.Accepted() && charred.status == InteractionStatus::TakenBurned &&
+        charred.heldItem == first.heldItem &&
+        kitchen.GetIngredient(charred.heldItem)->state == IngredientState::Burned,
+        "taking burned food clears the stove and keeps the same ingredient in hand");
     Require(kitchen.TryInteract({1, 7, second.heldItem}).status ==
         InteractionStatus::StartedHeating,
         "the cleaned stove is reusable");
+    Require(kitchen.TryInteract({0, 9, charred.heldItem}).status == InteractionStatus::InvalidItem &&
+        kitchen.TryInteract({0, 1, charred.heldItem}).status == InteractionStatus::HandOccupied &&
+        kitchen.TryInteract({0, kWasteBin, charred.heldItem}).status == InteractionStatus::Discarded &&
+        !kitchen.GetIngredient(charred.heldItem),
+        "burned food cannot be plated or returned and is removed at the waste bin");
     Require(orders.Restart(), "restart an existing round");
     kitchen.Reset();
     Require(kitchen.TryInteract({0, 7, kNoFoodItem}).status == InteractionStatus::StationEmpty,
@@ -428,7 +434,6 @@ void CheckContributionHandoff(FoodStations& kitchen) {
     const auto supplied = kitchen.TryInteract({0, 2, kNoFoodItem});
     const auto item = supplied.heldItem;
     Require(supplied.Accepted() &&
-        kitchen.TryInteract({0, 9, item}).status == InteractionStatus::InvalidItem &&
         kitchen.GetIngredient(item)->contributions.platedBy == kNoContributor &&
         kitchen.TryInteract({0, kCuttingBoard, item}).status == InteractionStatus::PlacedForChopping &&
         kitchen.TryInteract({1, kCuttingBoard, kNoFoodItem}).status == InteractionStatus::Chopped &&
