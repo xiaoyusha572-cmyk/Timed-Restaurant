@@ -2,21 +2,23 @@
 
 #include <cassert>
 #include <cmath>
+#include <limits>
 
 int main() {
   using namespace kitchen;
   auto map = KitchenMap::Create(3, 3, {0, 0, 0, 0, 7, 0, 0, 0, 0},
                                 {{{0, 1}, {2, 1}}});
   assert(map);
-  bool seen[24]{};
   for (bool first : {true, false}) {
     for (auto facing : {Facing::Left, Facing::Right, Facing::Up, Facing::Down}) {
-      for (float step : {0.f, 1.f, -1.f}) {
-        const int frame = ChefFrame(first, facing, step);
-        assert(frame >= 0 && frame < 24 && !seen[frame]);
-        seen[frame] = true;
-      }
-      assert(ChefFrame(first, facing, 0.f) == ChefFrame(first, facing, 0.1f));
+      const auto crop = PortraitFor(first, facing);
+      assert(crop.top == (first ? 0 : 512));
+      assert(crop.center - 150 >= 0 && crop.center + 150 <= 1536);
+      assert(crop.seam > 18 && crop.seam < 512);
+      assert(crop.top + crop.seam - 18 + (529 - crop.seam) <= 1024);
+      assert(crop.mirror == (facing == Facing::Left));
+      assert(crop.profile == (facing == Facing::Left || facing == Facing::Right));
+      assert(crop.center == (crop.profile ? 766 : facing == Facing::Up ? 1256 : 280));
     }
   }
   const PlayerPosition center{80, 60};
@@ -35,15 +37,45 @@ int main() {
   assert(HighlightCell(*map, {30, 60}, Facing::Left) == none);
   assert(HighlightCell(*map, {30, 89}, Facing::Right) == stove);
   assert(HighlightCell(*map, {30, 90}, Facing::Right) == none);
-  WalkCycle first;
-  WalkCycle second;
+  ChefMotion first, second;
   const PlayerPosition start{24, 60};
   const auto stop = MoveOnMap(*map, start, {1, 0}, 1);
-  assert(first.Step(start, stop) > 0.99f);
-  assert(second.Step(start, {24, 66}) > 0.99f);
-  assert(second.Step({24, 66}, {24, 78}) < -0.99f);
-  assert(first.Step(stop, MoveOnMap(*map, stop, {1, 0}, 1)) == 0);
-  assert(first.Step(stop, start) > 0.99f);
+  first.Advance(start, stop, {1, 0}, 0.075f);
+  assert(first.step() > 0.99f);
+  second.Advance(start, {24, 66}, {0, 1}, 0.075f);
+  assert(second.step() > 0.99f);
+  second.Advance({24, 66}, {24, 78}, {0, 1}, 0.15f);
+  assert(second.step() < -0.99f && first.step() > 0.99f);
+
+  // Holding into a wall produces one short impact. Freeze at its peak.
+  first.Advance(stop, MoveOnMap(*map, stop, {1, 0}, 1), {1, 0}, 0.01f);
+  assert(first.step() == 0 && first.touching());
+  first.Advance(stop, stop, {1, 0}, 0.04f);
+  const float peak = first.compression();
+  assert(peak > 0.99f && peak <= 1.f);
+  for (float dt : {0.f, -1.f, std::numeric_limits<float>::infinity()}) {
+    first.Advance(stop, start, {-1, 0}, dt);
+    assert(first.compression() == peak && first.step() == 0);
+  }
+  first.Advance(stop, stop, {1, 0}, 0.13f);
+  first.Advance(stop, stop, {1, 0}, 0.02f);
+  assert(!first.touching() && first.compression() == 0);
+  first.Advance(stop, start, {-1, 0}, 0.075f);
+  assert(first.step() > 0.99f && !first.touching());
+  first.Advance(stop, stop, {1, 0}, 0.01f);
+  assert(first.touching());
+
+  first.Reach();
+  first.Advance(stop, stop, {0, 0}, 0.09f);
+  assert(first.extension() > 0.99f && second.extension() == 0);
+  first.Advance(stop, stop, {0, 0}, 0);
+  assert(first.extension() > 0.99f);
+  first.Advance(stop, stop, {0, 0}, 0.10f);
+  assert(first.extension() == 0);
+  first.Reach();
+  first.Advance(stop, stop, {1, 0}, 0.04f);
+  first = ChefMotion{};
+  assert(!first.touching() && first.extension() == 0 && first.step() == 0);
   assert(map->MoveStation(7, {1, 2}, {}) == MoveResult::Ok);
   assert(HighlightCell(*map, stop, Facing::Right) == none);
   assert((HighlightCell(*map, {30, 100}, Facing::Right) == Cell{1, 2}));

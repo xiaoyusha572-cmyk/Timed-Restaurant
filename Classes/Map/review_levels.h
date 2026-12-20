@@ -2,6 +2,7 @@
 #define TIMED_RESTAURANT_CLASSES_MAP_REVIEW_LEVELS_H_
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -41,8 +42,21 @@ inline bool IsSupplyMarker(char marker) {
          marker == '5' || marker == 'C';
 }
 
-inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
-  std::string stations = "123679S";
+// Row-major, bottom-left origin, matching KitchenMap coordinates.
+using SpawnCells = std::bitset<kReviewWidth * kReviewHeight>;
+
+inline int SpawnIndex(Cell cell) {
+  return cell.y * kReviewWidth + cell.x;
+}
+
+namespace layout_detail {
+// Analyze geometry separately from spawn validity: an editor must be able
+// to repair a spawn that is stranded in an otherwise legal draft.
+inline std::unique_ptr<KitchenMap> Analyze(const ReviewLayout& rows,
+                                           SpawnCells& eligible) {
+  eligible.reset();
+  std::bitset<kSecondPlatingId + 1> required;
+  for (char symbol : std::string("123679S")) required.set(LayoutStationId(symbol));
   std::array<Cell, 2> spawns{};
   std::array<bool, 2> spawned{};
   std::vector<int> tiles;
@@ -61,12 +75,10 @@ inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
       } else if (symbol == '.' || symbol == '#' || symbol == 'T') {
         tiles.push_back(symbol == '#' ? -1 : 0);
       } else {
-        // 老地图可以没有蒸锅和垃圾桶。放了就和其他工位一样检查能不能走到。
-        if (symbol == '4' || symbol == '8' || symbol == '5' ||
-            symbol == 'C' || symbol == 'P')
-          stations += symbol;
-        if (stations.find(symbol) == std::string::npos) return nullptr;
-        tiles.push_back(LayoutStationId(symbol));
+        const int id = LayoutStationId(symbol);
+        if (!id) return nullptr;
+        required.set(id);
+        tiles.push_back(id);
       }
     }
   }
@@ -75,18 +87,18 @@ inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
       KitchenMap::Create(kReviewWidth, kReviewHeight, std::move(tiles), spawns);
   if (!map) return nullptr;
 
-  // Every station needs a reachable orthogonal approach from each spawn.
-  // Orthogonal movement is undirected. Spawns in the same component
-  // have identical approaches. A disconnected spawn must still be checked.
-  std::array<bool, kReviewWidth * kReviewHeight> visited{};
+  // A component shares one set of reachable stations. Reuse the BFS
+  // queue as its member list, including components with no current spawn.
+  SpawnCells visited;
   std::array<Cell, kReviewWidth * kReviewHeight> frontier;
-  for (Cell spawn : spawns) {
-    if (visited[spawn.y * kReviewWidth + spawn.x]) continue;
-    std::array<bool, kSecondPlatingId + 1> reachable{};
+  for (int start = 0; start < kReviewWidth * kReviewHeight; ++start) {
+    const Cell seed{start % kReviewWidth, start / kReviewWidth};
+    if (visited[start] || !map->Walkable(seed)) continue;
+    std::bitset<kSecondPlatingId + 1> reachable;
     // Mark on enqueue: at most one entry per cell.
     std::size_t tail = 0;
-    frontier[tail++] = spawn;
-    visited[spawn.y * kReviewWidth + spawn.x] = true;
+    frontier[tail++] = seed;
+    visited.set(start);
     constexpr Cell kOffsets[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     for (std::size_t i = 0; i < tail; ++i) {
       const Cell cell = frontier[i];
@@ -95,17 +107,30 @@ inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
         if (!map->Contains(next)) continue;
         const int station = map->StationAt(next);
         if (station) reachable[station] = true;
-        const int index = next.y * kReviewWidth + next.x;
+        const int index = SpawnIndex(next);
         if (map->Walkable(next) && !visited[index]) {
           visited[index] = true;
           frontier[tail++] = next;
         }
       }
     }
-    for (char symbol : stations) {
-      if (!reachable[LayoutStationId(symbol)]) return nullptr;
+    if (reachable == required) {
+      for (std::size_t i = 0; i < tail; ++i)
+        eligible.set(SpawnIndex(frontier[i]));
     }
   }
+  return map;
+}
+
+inline bool BothEligible(const KitchenMap& map, const SpawnCells& cells) {
+  return cells[SpawnIndex(map.Spawn(0))] && cells[SpawnIndex(map.Spawn(1))];
+}
+}  // namespace layout_detail
+
+inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
+  SpawnCells cells;
+  auto map = layout_detail::Analyze(rows, cells);
+  if (!map || !layout_detail::BothEligible(*map, cells)) return nullptr;
   return map;
 }
 
@@ -118,8 +143,10 @@ inline Cell FindMarker(const ReviewLayout& rows, char marker) {
   return {-1, -1};
 }
 
-inline std::unique_ptr<KitchenMap> LoadReviewLayout(const ReviewLayout& rows) {
-  auto map = BuildLayout(rows);
+namespace layout_detail {
+inline std::unique_ptr<KitchenMap> AnalyzeRoute(const ReviewLayout& rows,
+                                                SpawnCells& cells) {
+  auto map = Analyze(rows, cells);
   if (!map) return nullptr;
   const Cell target = FindMarker(rows, 'T');
   if (!map->Contains(target)) return map;
@@ -127,11 +154,31 @@ inline std::unique_ptr<KitchenMap> LoadReviewLayout(const ReviewLayout& rows) {
   // T is walkable. Validate both arrangements before accepting the draft.
   auto alternate = rows;
   const Cell stove = FindMarker(rows, '7');
+  if (!map->Contains(stove)) return nullptr;
   alternate[kReviewHeight - 1 - target.y][target.x] = '7';
   if (FindMarker(alternate, 'T').x >= 0) return nullptr;
   alternate[kReviewHeight - 1 - stove.y][stove.x] = '.';
-  if (!BuildLayout(alternate)) return nullptr;
+  SpawnCells moved;
+  if (!Analyze(alternate, moved)) return nullptr;
+  cells &= moved;
   return map;
+}
+}  // namespace layout_detail
+
+inline std::unique_ptr<KitchenMap> LoadReviewLayout(const ReviewLayout& rows) {
+  SpawnCells cells;
+  auto map = layout_detail::AnalyzeRoute(rows, cells);
+  if (!map || !layout_detail::BothEligible(*map, cells)) return nullptr;
+  return map;
+}
+
+// Moving one spawn never changes walkability. The other must remain legal.
+inline SpawnCells SpawnDestinations(const ReviewLayout& rows, char marker) {
+  SpawnCells cells;
+  const auto map = layout_detail::AnalyzeRoute(rows, cells);
+  if (!map || (marker != 'A' && marker != 'B') ||
+      !cells[SpawnIndex(map->Spawn(marker == 'A' ? 1 : 0))]) return {};
+  return cells;
 }
 
 struct ReviewLevel {

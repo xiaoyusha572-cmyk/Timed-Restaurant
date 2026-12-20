@@ -29,13 +29,13 @@ using Key = cocos2d::EventKeyboard::KeyCode;
 struct SessionState {
   std::array<PlayerPosition, 2> positions{};
   StoveCue cue;
+  float light_time = 0;
   DualInput input;
   PlayerHands hands;
-  std::array<WalkCycle, 2> cycles;
+  std::array<std::unique_ptr<ChefView>, 2> chefs;
   std::array<Facing, 2> facing{{Facing::Right, Facing::Left}};
   std::array<std::string, 2> feedback;
   KitchenRound round;
-  std::array<bool, 2> touching{};
   int last_key = -1;
   std::array<std::string, 2> last{{"-", "-"}};
   std::array<unsigned, 2> presses{};
@@ -157,12 +157,16 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     auto* floor = cocos2d::Node::create();
     floor->setPosition(board->getPosition());
     scene->addChild(floor, -1);
+    auto* light = cocos2d::DrawNode::create();
+    scene->addChild(light, -1);
+    light->setPosition(board->getPosition());
     auto* edges = cocos2d::Node::create();
     board->addChild(edges, -2);
     const bool night = std::string(selected.id) == "corridors";
     screen::KitchenBackdrop(scene, night, false);
     auto* warning = cocos2d::DrawNode::create();
     board->addChild(warning, -1);
+    warning->drawSolidRect({-18, -18}, {18, 18}, {1, 0.52f, 0.08f, 0.17f});
     const cocos2d::Color4F amber(1, 0.49f, 0.05f, 1);
     for (float edge : {-18.f, 18.f}) {
       for (float t = -18; t < 18; t += 9) {
@@ -190,16 +194,31 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       if (target.x < 0) return;
       warning->setPosition((target.x + 0.5f) * kTileSize,
                            (target.y + 0.5f) * kTileSize);
+      const float pad_x = target.x * tile;
+      const float pad_y = target.y * tile;
+      auto* guides = cocos2d::DrawNode::create();
+      floor->addChild(guides);
+      const cocos2d::Color4F mark = night ? cocos2d::Color4F(1, 0.9f, 0.58f, 0.8f)
+                                         : cocos2d::Color4F(0.46f, 0.24f, 0.1f, 0.65f);
+      for (float dx : {-1.f, 1.f}) {
+        for (float dy : {-1.f, 1.f}) {
+          const cocos2d::Vec2 corner(pad_x + tile * (0.5f + 0.36f * dx),
+                                     pad_y + tile * (0.5f + 0.36f * dy));
+          guides->drawSegment(corner, corner - cocos2d::Vec2(10 * dx, 0), 1, mark);
+          guides->drawSegment(corner, corner - cocos2d::Vec2(0, 10 * dy), 1, mark);
+        }
+      }
       screen::Text(floor, "炉位", 16, (target.x + 0.5f) * tile,
                    (target.y + 0.5f) * tile, night ? screen::kPaper : screen::kInk);
     };
     redraw();
-    const std::array<ChefView, 2> markers{{MakeChef(board, true),
-                                          MakeChef(board, false)}};
+    auto& chefs = session->chefs;
+    for (unsigned i = 0; i < chefs.size(); ++i)
+      chefs[i].reset(new ChefView(board, i == 0));
     const auto station_view = std::make_shared<StationFeedbackView>(
         station_layer,
-        std::array<cocos2d::Node*, 2>{{markers[0].carry, markers[1].carry}},
-        std::array<cocos2d::Node*, 2>{{markers[0].body, markers[1].body}});
+        std::array<cocos2d::Node*, 2>{{chefs[0]->carry(), chefs[1]->carry()}},
+        std::array<cocos2d::Node*, 2>{{chefs[0]->body(), chefs[1]->body()}});
     station_layer->setOnExitCallback([station_view]() { station_view->Audio().StopAll(); });
     const auto refresh_stations = [session, station_view]() {
       station_view->Audio().SetRoundStatus(session->round.Status());
@@ -207,17 +226,15 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
                             {{session->hands.HeldItem(Player::One),
                               session->hands.HeldItem(Player::Two)}});
     };
-    auto place_players = [markers, map, session]() {
-      session->cycles = {};
-      session->touching = {};
-      for (unsigned i = 0; i < markers.size(); ++i) {
-        markers[i].impact->setVisible(false);
-        markers[i].carry->setVisible(false);
-        const auto spawn = map->Spawn(i);
-        session->positions[i] = {(spawn.x + 0.5f) * kTileSize,
-                                 (spawn.y + 0.5f) * kTileSize};
-        UpdateChef(markers[i], *map, session->positions[i],
-                   session->facing[i], 0);
+    auto place_players = [map, session, light, night]() {
+      session->light_time = 0;
+      DrawWindowLight(light, night, 0);
+      for (unsigned i = 0; i < session->chefs.size(); ++i) {
+        const auto position = StationCenter(map->Spawn(i));
+        session->positions[i] = position;
+        const auto facing = session->facing[i];
+        session->chefs[i]->Reset(position, facing,
+                                 HighlightCell(*map, position, facing));
       }
     };
     place_players();
@@ -354,7 +371,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     screen::Button(panel, trial ? "返回编辑  Esc" : "返回选关  Esc",
                    600, 269, 206, screen::kMint, leave_round);
 
-    interact = [session, map, markers, station_view](Player player) {
+    interact = [session, map, station_view](Player player) {
       const auto index = static_cast<unsigned>(player);
       const auto facing = session->facing[index];
       const Cell cell = InteractionCell(*map, session->positions[index], facing);
@@ -362,7 +379,8 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       session->feedback[index] = InteractAt(
           session->round, session->hands, player, *map, cell, facing, &event);
       station_view->Interact(index, event);
-      markers[index].carry->setVisible(session->hands.HeldItem(player) != kEmptyHand);
+      session->chefs[index]->Interact(
+          event.accepted, session->hands.HeldItem(player) != kEmptyHand);
     };
     const std::array<cocos2d::Label*, 2> hints{{
         screen::Text(scene, "", 16, 115, 50, screen::kGold),
@@ -371,10 +389,12 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
                       ? screen::Text(scene, " ", 15, 470, 100, screen::kGold)
                       : nullptr;
     scene->schedule(
-        [session, markers, map, hints, refresh_round, trace, rows, redraw, warning,
-         notice, station_view](float seconds) {
+        [session, map, hints, refresh_round, trace, rows, redraw, warning,
+         notice, station_view, light, night](float seconds) {
           const double effective_seconds = session->round.Advance(seconds);
           if (effective_seconds > 0) {
+            session->light_time += static_cast<float>(effective_seconds);
+            DrawWindowLight(light, night, session->light_time);
             const auto& players = session->positions;
             auto& food = session->round.Stations();
             const bool moved = UpdateStove(food, *map, *rows, players);
@@ -387,6 +407,10 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
               const bool visible = state != StoveCue::State::Hidden;
               move_warning = state == StoveCue::State::Soon;
               warning->setVisible(visible);
+              if (visible) {
+                const float wave = std::sin(session->light_time * 6.f);
+                warning->setScale(0.97f + 0.03f * wave);
+              }
               notice->setVisible(true);
               if (!visible) SetText(notice, "五料试做   ·   暂不结算");
               if (visible)
@@ -395,16 +419,16 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
             }
             station_view->Audio().SetRoundStatus(session->round.Status());
             station_view->Advance(effective_seconds, moved, move_warning);
-            const auto next = MovePair(
-                *map, players,
-                {{session->input.Movement(Player::One),
-                  session->input.Movement(Player::Two)}},
-                static_cast<float>(effective_seconds));
-            for (unsigned i = 0; i < markers.size(); ++i) {
+            const std::array<Direction, 2> directions{{
+                session->input.Movement(Player::One),
+                session->input.Movement(Player::Two)}};
+            const float dt = static_cast<float>(effective_seconds);
+            const auto next = MovePair(*map, players, directions, dt);
+            for (unsigned i = 0; i < next.size(); ++i) {
               const auto before = players[i];
               const auto position = next[i];
               if (trace && i == 0) {
-                const auto move = session->input.Movement(Player::One);
+                const auto move = directions[0];
                 const char* state = move.x >= 0 ? "无左移输入"
                                     : position.x < before.x ? "向左移动"
                                                            : "左侧受阻";
@@ -412,30 +436,14 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
                                    std::to_string(std::lround(position.x)) +
                                    " y=" + std::to_string(std::lround(position.y)));
               }
-              const auto dir = session->input.Movement(static_cast<Player>(i));
-              const bool contact = (dir.x && position.x == before.x) ||
-                                   (dir.y && position.y == before.y);
-              if (contact && !session->touching[i]) {
-                auto* hit = markers[i].impact;
-                hit->stopAllActions();
-                hit->setVisible(true);
-                hit->runAction(cocos2d::Sequence::create(
-                    cocos2d::DelayTime::create(0.12f), cocos2d::Hide::create(), nullptr));
-                auto* body = markers[i].body;
-                body->stopAllActions();
-                body->runAction(cocos2d::Sequence::create(
-                    cocos2d::ScaleTo::create(0.04f, 1.06f, 0.91f),
-                    cocos2d::ScaleTo::create(0.06f, 1.f), nullptr));
-              }
-              session->touching[i] = contact;
               const auto target = HighlightCell(*map, position, session->facing[i]);
               const int id = map->StationAt(target);
               const int hand = session->hands.HeldItem(static_cast<Player>(i));
               const auto hint = ActionHint(food, id, hand);
               SetText(hints[i], hint.empty() ? "" :
                       (i == 0 ? "P1  " : "P2  ") + hint);
-              UpdateChef(markers[i], *map, position, session->facing[i],
-                         session->cycles[i].Step(before, position));
+              session->chefs[i]->Advance(before, position, directions[i],
+                                          session->facing[i], target, dt);
             }
             session->positions = next;
           }

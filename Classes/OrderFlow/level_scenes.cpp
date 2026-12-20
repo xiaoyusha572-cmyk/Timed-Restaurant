@@ -99,8 +99,15 @@ MenuItem* Button(Node* parent, const std::string& title, float x, float y,
     node->addChild(face);
     face->setPosition(width/2, 22);
     face->setScale(pressed ? 0.97f : 1.f);
-    Panel(face, -width/2, -25, width, 44, Color3B(115, 64, 46));
+    Panel(face, -width/2 - 1, -25, width + 2, 48, Color3B(102, 54, 40));
+    Panel(face, -width/2, -24, width, 46, Color3B(195, 126, 77));
     Panel(face, -width/2, -22, width, 44, fill);
+    auto* glaze = DrawNode::create();
+    face->addChild(glaze);
+    const float edge = width / 2 - 10;
+    glaze->drawSegment({-edge, 19}, {edge, 19}, 1, Color4F(1, 1, 1, 0.6f));
+    for (float x : {-edge, edge})
+      glaze->drawDot({x, 0}, 1.7f, Color4F(0.48f, 0.24f, 0.13f, 0.5f));
     Text(face, title, 17, 0, 0, kInk);
     return node;
   };
@@ -124,9 +131,9 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
   const bool mini = tile < 40;
   const float w = tile * kReviewWidth, h = tile * kReviewHeight;
   const auto center = Vec2(w/2, h/2);
-  auto* floor = night ? Art(board, "atelier/floors.png", center, {w,h}, 1, 2, 1)
+  auto* floor = night ? Art(board, "atelier/dusk.png", center, {w,h})
                       : Art(board, "atelier/noon.png", center, {w,h});
-  if (!floor) Panel(board, 0, 0, w, h, kPaper);
+  if (!floor) Panel(board, 0, 0, w, h, night ? kInk : kPaper);
   // Keep the light and cabinet contact shadows below all selectable objects.
   if (!night) {
     auto* shade = DrawNode::create();
@@ -151,6 +158,9 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
     if (!Art(board, "atelier/island.png", center, {4*tile, 2*tile}))
       Panel(board, 4*tile, 2*tile, 4*tile, 2*tile, Color3B(183, 102, 74));
   }
+  // Draw contact shadows underneath the grid, never over the adjoining signs.
+  auto* contact = DrawNode::create();
+  board->addChild(contact);
   auto* grid = DrawNode::create();
   board->addChild(grid);
   for (int y = 0; y < kReviewHeight; ++y) {
@@ -159,13 +169,27 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
       const Vec2 c((x + 0.5f)*tile, (y + 0.5f)*tile);
       if (show_spawns && !mini)
         grid->drawRect({x*tile,y*tile}, {(x+1)*tile,(y+1)*tile},
-                       Color4F(0.38f,0.19f,0.12f,0.38f));
+                       night ? Color4F(1, 0.88f, 0.64f, 0.46f)
+                             : Color4F(0.38f, 0.19f, 0.12f, 0.38f));
       if (symbol == '.') continue;
+      if (LayoutStationId(symbol) || (symbol == '#' && night)) {
+        const float d = tile * 0.46f;
+        contact->drawSolidRect(c - Vec2(d, tile * 0.53f), c + Vec2(d, 0),
+                               Color4F(0.13f, 0.05f, 0.06f, 0.29f));
+      }
       if (symbol == '#') {
         if (island && x >= 4 && x < 8 && y >= 2 && y < 4) continue;
-        const int variant = night ? (y == 1 || y == 4) : (x+y)%5 == 1;
-        if (night && variant && Art(board, "atelier/lantern.png", c, {tile,tile}))
-          continue;
+        // Each cut-paper motif occupies exactly one wall cell, even after edits.
+        if (night) {
+          constexpr int kMotifRows[] = {1, 4, 6};
+          if ((x + y) % 3 == 0) {
+            if (Art(board, "atelier/lantern.png", c, {tile, tile})) continue;
+          } else if (Art(board, "atelier/dusk_trim.png", c, {tile, tile}, 3, 9,
+                         3 * kMotifRows[y % 3] + 2)) {
+            continue;
+          }
+        }
+        const int variant = (x + y) % 5 == 1;
         Art(board, "atelier/walls_detail.png", c, {tile,tile}, 4, 1,
             2*night + variant);
         continue;
@@ -201,13 +225,13 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
       // serving point, which has no FoodStations renderer.
       if (station_icons && symbol != 'S') {
         const bool supply = IsSupplyMarker(symbol);
-        if (night || !Art(board, "atelier/surrounds.png", c, {tile,tile},
+        if (!Art(board, "atelier/counters.png", c, {tile,tile},
                           2, 1, supply ? 0 : 1)) {
           Panel(board, x*tile+3, y*tile+3, tile-6, tile-6, Color3B(142, 83, 60));
           Panel(board, x*tile+5, y*tile+6, tile-10, tile-11,
                 supply ? Color3B(210,226,173) : Color3B(255,219,164));
         }
-        Text(board, TileTitle(symbol), id == 3 ? 13 : 15, c.x, c.y-tile*0.31f, kInk);
+        Text(board, TileTitle(symbol), id == 3 ? 12 : 14, c.x, c.y-tile*0.335f, kInk);
         continue;
       }
       const float side = tile * 0.95f;
@@ -228,29 +252,16 @@ void KitchenBackdrop(Node* scene, bool night, bool editor) {
   scene->addChild(frame, -6);
   const float y = editor ? 138 : 120;
   Panel(frame, 40, y - 7, 880, 446, rim);
-  if (!night && !editor) {
-    Art(frame, "atelier/noon_trim.png", {24,336}, {48,432}, 3, 1, 0, 1);
-    Art(frame, "atelier/noon_trim.png", {936,336}, {48,432}, 3, 1, 1, 1);
-    Art(frame, "atelier/walls.png", {480,612}, {960,120}, 1, 2, 0);
-    return;
-  }
-  auto* trim = DrawNode::create();
-  frame->addChild(trim);
-  for (float x : {21.f, 939.f}) {
-    for (float row : {0.5f, 2.5f, 4.5f}) {
-      const Vec2 c(x, y + 72*row);
-      for (int i = 0; i < 5; ++i) {
-        const float a = i * 1.256637f;
-        trim->drawSolidCircle(c + Vec2::forAngle(a)*5, 3.4f, 0, 10, Color4F(rim));
-      }
-      trim->drawSolidCircle(c, 2.5f, 0, 10, Color4F(kGold));
-    }
-  }
-  if (!editor) {
-    Art(frame, "atelier/walls.png", {480, 612}, {960, 120}, 1, 2, night);
-  } else {
+  const char* trim = night ? "atelier/dusk_trim.png" : "atelier/noon_trim.png";
+  for (int i = 0; i < 2; ++i)
+    Art(frame, trim, {i ? 936.f : 24.f, y + 216}, {48, 432}, 3, 1, i, 1);
+  if (editor) {
     Panel(frame, 40, 644, 880, 52, night ? Color3B(73, 51, 82)
                                         : Color3B(126, 62, 53));
+    Panel(frame, 40, 86, 880, 36, night ? Color3B(61, 46, 76)
+                                       : Color3B(112, 57, 42));
+  } else {
+    Art(frame, "atelier/walls.png", {480, 612}, {960, 120}, 1, 2, night);
   }
 }
 
@@ -267,6 +278,7 @@ cocos2d::Scene* CreateLevelMenu() {
   using namespace screen;
   auto* scene = Background();
   Art(scene, "atelier/shop.png", {480,360}, {960,720}, 1, 1, 0, -5);
+  Text(scene, "限 时 餐 厅", 39, 481, 618, Color3B(87, 35, 19));
   Text(scene, "限 时 餐 厅", 39, 480, 621, kPaper);
 #if (CC_TARGET_PLATFORM == CC_PLATFORM_WIN32) || (CC_TARGET_PLATFORM == CC_PLATFORM_MAC) || (CC_TARGET_PLATFORM == CC_PLATFORM_LINUX)
   Button(scene, "全屏 / 窗口", 881, 464, 116, kMint, []() {
@@ -295,15 +307,22 @@ cocos2d::Scene* CreateLevelMenu() {
     rings[i] = ring;
     card->addChild(ring, -1);
     Panel(ring, -5, 77, 442, 335, kGold);
+    Panel(card, -2, 79, 436, 330, Color3B(94, 49, 34));
     Panel(card, 0, 82, 432, 325, kPaper);
+    Panel(card, 21, 163, 390, 198, i ? Color3B(64, 47, 76)
+                                     : Color3B(178, 104, 61));
     Panel(card, 0, 400, 432, 7, i ? Color3B(89, 88, 126) : Color3B(223, 118, 94));
-    Text(card, LevelTitle(levels[i]), 23, 24, 378, kInk, 0);
-    Text(card, i ? "灯笼夜市 · 进阶" : "暖阳午市 · 入门", 16, 342, 378, kInk);
+    const Color3B accent = i ? Color3B(63, 53, 99) : Color3B(143, 59, 35);
+    Panel(card, 23, 365, 40, 27, accent);
+    Text(card, i ? "02" : "01", 17, 43, 378, kPaper);
+    Text(card, LevelTitle(levels[i]), 23, 74, 378, accent, 0);
+    Text(card, i ? "灯笼夜市 · 进阶" : "暖阳午市 · 入门", 16, 342, 378, accent);
     auto* preview = Node::create();
     preview->setPosition(24, 166);
     card->addChild(preview, 1);
     DrawLayout(preview, levels[i].layout, 32, true, i == 1);
-    Text(card, "150 秒    /    目标 75 分    /    移动烤炉", 14, 216, 149, kInk);
+    Text(card, "150 秒   ·   目标 75 分   ·   双装盘台   ·   移动烤炉",
+         14, 216, 148, accent);
     Button(card, "开始游戏  " + std::to_string(i + 1), 137, 112, 226,
            kGold, [i, open]() { open(i, false); });
     Button(card, "编辑地图", 336, 112, 144, kMint, [i, open]() { open(i, true); });
@@ -312,7 +331,9 @@ cocos2d::Scene* CreateLevelMenu() {
   auto select = [cards, rings, selected](unsigned choice) {
     *selected = choice;
     for (unsigned i = 0; i < cards.size(); ++i) {
-      cards[i]->setPositionY(choice == i ? 6 : 0);
+      cards[i]->stopAllActions();
+      cards[i]->runAction(EaseSineOut::create(MoveTo::create(
+          0.12f, Vec2(cards[i]->getPositionX(), choice == i ? 6.f : 0.f))));
       rings[i]->setVisible(choice == i);
     }
   };
@@ -328,6 +349,7 @@ cocos2d::Scene* CreateLevelMenu() {
     }
   };
   scene->getEventDispatcher()->addEventListenerWithSceneGraphPriority(hover, scene);
+  Panel(scene, 148, 8, 664, 60, Color3B(75, 39, 32));
   Text(scene, "← → 选关       回车 开始       E 编辑       1 / 2 快速进入",
        15, 480, 53, kGold);
   Text(scene, "P1   WASD + E        P2   方向键 + /",

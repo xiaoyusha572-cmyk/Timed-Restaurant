@@ -32,6 +32,11 @@ int main() {
       CheckMoves(editor, FindMarker(level.layout, marker));
     const Cell pad = FindMarker(level.layout, 'P');
     assert(editor.Build()->StationAt(pad) == 12);
+    auto missing_stove = level.layout;
+    const auto oven = FindMarker(missing_stove, '7');
+    missing_stove[kReviewHeight - 1 - oven.y][oven.x] = '.';
+    assert(!LoadReviewLayout(missing_stove));
+    assert(SpawnDestinations(missing_stove, 'A').none());
     auto duplicate = level.layout;
     duplicate[1][1] = 'P';
     assert(!LoadReviewLayout(duplicate));
@@ -69,4 +74,23 @@ int main() {
   const ReviewLayout split{{"123679S.....", "............", "A...........",
                             "############", "B...........", "............"}};
   assert(!LoadReviewLayout(split));
+  ReviewLevelEditor isolated({"split", "split", split});
+  const auto trapped = FindMarker(split, 'B');
+  CheckMoves(isolated, trapped);
+  CheckMoves(isolated, FindMarker(split, 'A'));
+  assert(isolated.PreviewMove(trapped)[3][1]);
+  assert(!isolated.PreviewMove(trapped)[0][1]);
+
+  // A doorway may close only when the stove reaches its other endpoint.
+  // Check the optimized preview against a complete move/build for each cell.
+  for (const auto& level : ReviewLevels()) {
+    for (int y = 0; y < kReviewHeight; ++y) {
+      for (int x = 0; x < kReviewWidth; ++x) {
+        ReviewLevelEditor draft(level);
+        if (!draft.SetWall({x, y}, true)) continue;
+        CheckMoves(draft, FindMarker(level.layout, 'A'));
+        CheckMoves(draft, FindMarker(level.layout, 'B'));
+      }
+    }
+  }
 }

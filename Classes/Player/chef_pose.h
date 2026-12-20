@@ -1,28 +1,51 @@
 #ifndef TIMED_RESTAURANT_CLASSES_PLAYER_CHEF_POSE_H_
 #define TIMED_RESTAURANT_CLASSES_PLAYER_CHEF_POSE_H_
 
+#include <algorithm>
 #include <cmath>
 
 #include "Player/player_motion.h"
 
 namespace kitchen {
 
-// Use resolved travel so pushing against a wall doesn't animate the feet.
-class WalkCycle {
+// One clock per chef. Travel drives the feet, effective time drives the
+// contact and reach envelopes. No scene actions survive a reset.
+class ChefMotion {
  public:
-  float Step(PlayerPosition before, PlayerPosition after) {
-    const float distance = std::hypot(after.x - before.x, after.y - before.y);
-    if (distance == 0) {
-      travel_ = 0;
-      return 0;
-    }
-    constexpr float kStride = 24;
-    travel_ = std::fmod(travel_ + distance, kStride);
-    return std::sin(travel_ * (6.2831853f / kStride));
+  void Advance(PlayerPosition before, PlayerPosition after, Direction input,
+               float seconds) {
+    if (!(seconds > 0) || !std::isfinite(seconds)) return;
+    const float dx = after.x - before.x;
+    const float dy = after.y - before.y;
+    constexpr float kStride = 24.f;
+    const float distance = std::hypot(dx, dy);
+    travel_ = distance == 0 ? 0 : std::fmod(travel_ + distance, kStride);
+    step_ = std::sin(travel_ * (6.2831853f / kStride));
+    const bool blocked = (input.x && dx == 0) || (input.y && dy == 0);
+    impact_ = blocked && !blocked_ ? 0.12f : std::max(0.f, impact_ - seconds);
+    blocked_ = blocked;
+    reach_ = std::max(0.f, reach_ - seconds);
+  }
+
+  void Reach() { reach_ = 0.18f; }
+  float step() const { return step_; }
+  bool touching() const { return impact_ > 0; }
+  float compression() const {
+    // Peak at 40 ms, relax by 100 ms, leave the contact mark for 20 ms.
+    return std::max(0.f, std::min((0.12f - impact_) / 0.04f,
+                                  (impact_ - 0.02f) / 0.06f));
+  }
+  float extension() const {
+    const float phase = reach_ / 0.18f;
+    return 4.f * phase * (1.f - phase);
   }
 
  private:
   float travel_ = 0;
+  float step_ = 0;
+  float impact_ = 0;
+  float reach_ = 0;
+  bool blocked_ = false;
 };
 
 inline Cell FacingOffset(Facing facing) {
@@ -50,10 +73,20 @@ inline PlayerPosition StationCenter(Cell cell) {
   return {(cell.x + 0.5f) * kTileSize, (cell.y + 0.5f) * kTileSize};
 }
 
-// Frame rows are ordered by Facing. The first column of each triplet is idle.
-inline int ChefFrame(bool first, Facing facing, float step) {
-  const int stride = step > 0.18f ? 1 : step < -0.18f ? 2 : 0;
-  return (first ? 0 : 12) + 3 * static_cast<int>(facing) + stride;
+// portraits.png has two rows and three views per row. Side views share
+// one crop. Coordinates are measured in the original 1536 x 1024 sheet.
+struct ChefPortrait {
+  int center;
+  int top;
+  int seam;
+  bool profile;
+  bool mirror;
+};
+
+inline ChefPortrait PortraitFor(bool first, Facing facing) {
+  const bool side = facing == Facing::Left || facing == Facing::Right;
+  return {side ? 766 : facing == Facing::Down ? 280 : 1256,
+          first ? 0 : 512, first ? 454 : 456, side, facing == Facing::Left};
 }
 
 // A target means the request can be sent, even if the station is busy.

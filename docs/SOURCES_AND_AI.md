@@ -85,3 +85,14 @@ A+B 联调。AI 协助整合 d7f4fba 和 cc62cbc，处理 InputProbe.cpp、level
 
 ### A · 手绘双厨试版
 Resources/atelier/portraits.png 由 OpenAI 图像生成辅助制作，按两行三列排列，每行从左到右为正面、侧面、背面。kitchen_view.cpp 复用侧面镜像，按实际行走步幅调节鞋子和身体位置。场景节点持有精灵，ChefView 仅借用，关卡退出时随场景释放。原碰撞体、工位判定和持物坐标不变。
+
+### A · 午市与灯笼夜市美术联调（基于 e8f5870）
+
+- 参考 Steam 上 PlateUp! 的厨房可读性和 Unpacking 的生活物件细节。未打包其他游戏的图像、角色、音乐或代码。参考页 https://store.steampowered.com/app/1599600/ 和 https://store.steampowered.com/app/1135690/ 。
+- 用 OpenAI 图像生成辅助制作三个原创 PNG 原稿。Resources/atelier/dusk.png 是青石地面，dusk_trim.png 分为花窗、器物架与剪纸屏风三栏，counters.png 分为供料和加工两块无字底座。文字、动态物品、选中框分别由游戏绘制。沿用原有双厨和 B 的食材、加工图标。
+- AI 辅助修改 level_scenes.cpp、level_editor_scene.cpp、InputProbe.cpp、kitchen_view.cpp。场景持有绘图节点，局内有效时间推进浮尘与灯光，重开重置。装饰不写入地图或存档。每帧复用一个绘图节点，粒子数量固定，屏风逐格读取真实布局。只在朝向变化时重选角色贴图区域，脚步仍由实际位移驱动。
+- 复核重点为两种底色下的玩家形状、夜市隔墙缺口、双装盘台、备用炉位和编辑器选中位置。动态状态与菜单试玩仍需真实键鼠复测。
+
+## A 角色动作与地图预览
+
+AI 协助梳理 ChefView 和 ChefMotion 的所有权边界，修改 InputProbe、review_levels、review_level_editor，并扩充 chef_pose_test 和 editor_preview_test。算法与验证范围见 [复核记录](A_MOTION_AND_PREVIEW.md)。
