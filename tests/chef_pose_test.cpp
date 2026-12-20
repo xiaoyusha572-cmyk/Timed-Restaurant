@@ -76,6 +76,15 @@ int main() {
   first.Advance(stop, stop, {1, 0}, 0.04f);
   first = ChefMotion{};
   assert(!first.touching() && first.extension() == 0 && first.step() == 0);
+  first.Advance(stop, stop, {0, 0}, 1.5f);
+  assert(first.breath() > 0.99f && first.breath() <= 1.f);
+  const float frozen = first.breath();
+  first.Advance(stop, stop, {0, 0}, 0);
+  assert(first.breath() == frozen);
+  first.Advance(stop, stop, {1, 0}, 0.15f);
+  assert(first.breath() == 0);
+  first = ChefMotion{};
+  assert(first.breath() == 0);
   assert(map->MoveStation(7, {1, 2}, {}) == MoveResult::Ok);
   assert(HighlightCell(*map, stop, Facing::Right) == none);
   assert((HighlightCell(*map, {30, 100}, Facing::Right) == Cell{1, 2}));

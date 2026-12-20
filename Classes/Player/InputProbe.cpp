@@ -156,52 +156,26 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     board->addChild(edges, -2);
     const bool night = std::string(selected.id) == "corridors";
     screen::KitchenBackdrop(scene, night, false);
-    auto* warning = cocos2d::DrawNode::create();
-    board->addChild(warning, -1);
-    warning->drawSolidRect({-18, -18}, {18, 18}, {1, 0.52f, 0.08f, 0.17f});
-    const cocos2d::Color4F amber(1, 0.49f, 0.05f, 1);
-    for (float edge : {-18.f, 18.f}) {
-      for (float t = -18; t < 18; t += 9) {
-        warning->drawSegment({edge, t}, {edge, t + 5}, 1, amber);
-        warning->drawSegment({t, edge}, {t + 5, edge}, 1, amber);
-      }
-    }
-    warning->drawSegment({-4, 13}, {0, 9}, 1.2f, amber);
-    warning->drawSegment({4, 13}, {0, 9}, 1.2f, amber);
+    auto* warning = screen::MakeStoveWarning(board, false);
+    auto* blocked = screen::MakeStoveWarning(board, true);
     auto* notice = screen::Text(scene, " ", 15, 480, 688, screen::kGold);
     auto* station_layer = cocos2d::Node::create();
     board->addChild(station_layer, -2);
-    auto redraw = [station_layer, floor, edges, rows, map, board, night, warning, notice]() {
+    auto redraw = [station_layer, floor, edges, rows, map, board, night, warning, blocked, notice]() {
       warning->setVisible(false);
+      blocked->setVisible(false);
       notice->setVisible(false);
       floor->removeAllChildren();
       edges->removeAllChildren();
-      auto layout = *rows;
-      const Cell target = FindMarker(layout, 'T');
-      if (target.x >= 0) layout[kReviewHeight - 1 - target.y][target.x] = '.';
+      const Cell target = FindMarker(*rows, 'T');
       const float tile = kTileSize * board->getScale();
-      screen::DrawLayout(floor, layout, tile, false, night, true);
+      screen::DrawLayout(floor, *rows, tile, false, night, true);
       if (night) DrawKitchenEdges(edges, *map);
       SyncStationAnchors(station_layer, *map);
       if (target.x < 0) return;
       warning->setPosition((target.x + 0.5f) * kTileSize,
                            (target.y + 0.5f) * kTileSize);
-      const float pad_x = target.x * tile;
-      const float pad_y = target.y * tile;
-      auto* guides = cocos2d::DrawNode::create();
-      floor->addChild(guides);
-      const cocos2d::Color4F mark = night ? cocos2d::Color4F(1, 0.9f, 0.58f, 0.8f)
-                                         : cocos2d::Color4F(0.46f, 0.24f, 0.1f, 0.65f);
-      for (float dx : {-1.f, 1.f}) {
-        for (float dy : {-1.f, 1.f}) {
-          const cocos2d::Vec2 corner(pad_x + tile * (0.5f + 0.36f * dx),
-                                     pad_y + tile * (0.5f + 0.36f * dy));
-          guides->drawSegment(corner, corner - cocos2d::Vec2(10 * dx, 0), 1, mark);
-          guides->drawSegment(corner, corner - cocos2d::Vec2(0, 10 * dy), 1, mark);
-        }
-      }
-      screen::Text(floor, "炉位", 16, (target.x + 0.5f) * tile,
-                   (target.y + 0.5f) * tile, night ? screen::kPaper : screen::kInk);
+      blocked->setPosition(warning->getPosition());
     };
     redraw();
     auto& chefs = session->chefs;
@@ -378,7 +352,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
                       ? screen::Text(scene, " ", 15, 470, 100, screen::kGold)
                       : nullptr;
     scene->schedule(
-        [session, map, hints, refresh_round, trace, rows, redraw, warning,
+        [session, map, hints, refresh_round, trace, rows, redraw, warning, blocked,
          notice, station_view, light, night](float seconds) {
           const double effective_seconds = session->round.Advance(seconds);
           if (effective_seconds > 0) {
@@ -395,8 +369,9 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
                   effective_seconds, moved, stove.relocation);
               const bool visible = state != StoveCue::State::Hidden;
               move_warning = state == StoveCue::State::Soon;
-              warning->setVisible(visible);
-              if (visible) {
+              warning->setVisible(move_warning);
+              blocked->setVisible(state == StoveCue::State::Blocked);
+              if (move_warning) {
                 const float wave = std::sin(session->light_time * 6.f);
                 warning->setScale(0.97f + 0.03f * wave);
               }

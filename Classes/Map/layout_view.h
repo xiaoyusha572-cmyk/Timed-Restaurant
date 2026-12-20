@@ -7,6 +7,7 @@
 namespace kitchen {
 namespace screen {
 
+cocos2d::DrawNode* MakeStoveWarning(cocos2d::Node* board, bool blocked);
 void DrawMenuBackdrop(cocos2d::Node* scene);
 void DrawLevelPreview(cocos2d::Node* card, const ReviewLevel& level,
                       const cocos2d::Vec2& origin);

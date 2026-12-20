@@ -15,6 +15,12 @@ class ChefMotion {
   void Advance(PlayerPosition before, PlayerPosition after, Direction input,
                float seconds) {
     if (!(seconds > 0) || !std::isfinite(seconds)) return;
+    // A quiet three-second cycle. Fade out during travel or contact.
+    idle_phase_ = std::fmod(idle_phase_ + seconds, 3.f);
+    const bool resting = !input.x && !input.y && reach_ <= 0 &&
+                         before.x == after.x && before.y == after.y;
+    idle_weight_ = std::max(0.f, std::min(1.f, idle_weight_ +
+                                             (resting ? 4.f : -8.f) * seconds));
     const float dx = after.x - before.x;
     const float dy = after.y - before.y;
     constexpr float kStride = 24.f;
@@ -28,6 +34,9 @@ class ChefMotion {
   }
 
   void Reach() { reach_ = 0.18f; }
+  float breath() const {
+    return idle_weight_ * (0.5f - 0.5f * std::cos(idle_phase_ * 2.0943951f));
+  }
   float step() const { return step_; }
   bool touching() const { return impact_ > 0; }
   float compression() const {
@@ -41,6 +50,8 @@ class ChefMotion {
   }
 
  private:
+  float idle_phase_ = 0;
+  float idle_weight_ = 0;
   float travel_ = 0;
   float step_ = 0;
   float impact_ = 0;

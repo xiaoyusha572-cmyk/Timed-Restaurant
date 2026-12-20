@@ -102,17 +102,24 @@ ChefView::ChefView(cocos2d::Node* board, bool first) : first_(first) {
   arrow->drawSolidPoly(outline, 3, ink);
   arrow->drawSolidPoly(fill, 3, coat);
 
-  // Separate insets keep both outlines visible on a shared workstation.
+  // Open corners keep the station title and progress bar legible.
+  // P1 sits outside P2, even when both chefs target the same cell.
   auto* target = DrawNode::create();
   target_ = target;
   board->addChild(target, -1);
-  const float r = first ? 19 : 16;
-  for (float sign : {-1.0f, 1.0f}) {
-    const float edge = sign * (r - 1);
-    target->drawSegment({-r, edge}, {r, edge}, 1.42f, Color4F::WHITE);
-    target->drawSegment({edge, -r}, {edge, r}, 1.42f, Color4F::WHITE);
-    target->drawSolidRect({-r, edge - 1}, {r, edge + 1}, coat);
-    target->drawSolidRect({edge - 1, -r}, {edge + 1, r}, coat);
+  const float r = first ? 18.5f : 15.5f;
+  for (float x : {-1.f, 1.f}) {
+    for (float y : {-1.f, 1.f}) {
+      const Vec2 corner(x * r, y * r);
+      const Vec2 side = corner - Vec2(x * 5, 0);
+      const Vec2 end = corner - Vec2(0, y * 8);
+      for (bool rim : {true, false}) {
+        const float width = rim ? 1.48f : 1.f;
+        const auto color = rim ? Color4F::WHITE : coat;
+        target->drawSegment(side, corner, width, color);
+        target->drawSegment(corner, end, width, color);
+      }
+    }
   }
   target->setVisible(false);
   carry_ = cocos2d::Node::create();
@@ -169,11 +176,14 @@ void ChefView::Draw(PlayerPosition position, Facing facing, Cell target) {
     // and the logical collision footprint keep their own coordinates.
     const float sway = dir.x ? 0.f : 0.65f * step;
     pose_->setPosition(sway + dir.x * reach * 1.6f,
-                       29 + lift + dir.y * reach * 1.2f);
+                       29 + lift + 0.5f * motion_.breath() + dir.y * reach * 1.2f);
     for (int i = 0; i < 2; ++i) {
       const float sign = i ? 1.f : -1.f;
       const float x = dir.x ? sign * step * 3.f : sign * 2.97f;
-      shoes_[i]->setPosition(x, -8.f + lift + sign * step);
+      // Only the travelling foot lifts. The supporting shoe stays grounded.
+      const float swing = std::max(0.f, sign * step);
+      shoes_[i]->setPosition(x, -8.f + 2.f * swing);
+      shoes_[i]->setRotation(-dir.x * 9.f * swing);
     }
   }
   shadow_->setPosition(position.x, position.y - 9);
@@ -200,14 +210,30 @@ void DrawWindowLight(cocos2d::DrawNode* light, bool night, float time) {
   using cocos2d::Color4F;
   using cocos2d::Vec2;
   light->clear();
-  if (night) {
-    for (float x : {0.f, 864.f}) {
-      const float pulse = 0.5f + 0.5f * std::sin(time * 1.8f + x);
-      for (int ring = 1; ring <= 7; ++ring) {
-        light->drawSolidCircle({x, 366}, 11.f * ring, 0, 32,
-                               Color4F(1, 0.48f, 0.12f, 0.014f + pulse * 0.015f));
-      }
+  // DrawNode::clear removes geometry only. Keep the same two sprites
+  // across frames, pause and restart. Missing art leaves the dust visible.
+  if (time == 0 && light->getChildrenCount() == 0) {
+    for (int i = 0; i < 2; ++i) {
+      auto* glow = cocos2d::Sprite::create("atelier/kenney/circle_05.png");
+      if (!glow) break;
+      const float width = glow->getContentSize().width;
+      glow->setColor(night ? cocos2d::Color3B(255, 145, 60)
+                           : cocos2d::Color3B(255, 244, 179));
+      glow->setBlendFunc(cocos2d::BlendFunc::ADDITIVE);
+      glow->setScaleX((night ? 220.f : 330.f) / width);
+      glow->setScaleY((night ? 210.f : 156.f) / width);
+      glow->setRotation(night ? 0.f : 25.f);
+      glow->setPosition(night ? Vec2(i ? 851 : 13, 419)
+                               : Vec2(70 + 105 * i, 262 - 119 * i));
+      light->addChild(glow);
     }
+  }
+  int offset = 0;
+  for (auto* glow : light->getChildren()) {
+    const float wave = std::sin(time * (night ? 1.6f : 0.75f) + offset);
+    glow->setOpacity(static_cast<unsigned char>(night ? 88 + 14 * wave
+                                                      : 28 + 5 * wave));
+    offset += 2;
   }
   for (int i = 0; i < 16; ++i) {
     const float phase = std::fmod(time * (0.07f + 0.01f * (i % 4)) +

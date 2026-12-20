@@ -22,6 +22,88 @@ Sprite* Art(Node* parent, const char* file, Vec2 center, Size size,
   return sprite;
 }
 
+// Paint on the floor layer only. Edited walls determine the light sources
+// and open passages, so neither decoration creates a second collision map.
+void DrawFloorAccents(DrawNode* floor, const ReviewLayout& layout,
+                      float tile, bool night) {
+  const float h = tile * kReviewHeight;
+  if (!night) {
+    // The window casts three soft strips separated by narrow mullions.
+    for (int i = 0; i < 3; ++i) {
+      const float y = h - tile * (0.25f + i * 1.22f);
+      for (int k = 0; k < 6; ++k) {
+        const float length = tile * (2.1f + k * 0.52f);
+        const float drop = length * 0.45f;
+        const Vec2 beam[] = {{0, y}, {length, y - drop},
+                             {length, y - drop - tile}, {0, y - tile}};
+        floor->drawSolidPoly(beam, 4, {1, 0.94f, 0.69f, 0.023f});
+      }
+    }
+    return;
+  }
+  for (int row = 0; row < kReviewHeight; ++row) {
+    for (int x = 0; x < kReviewWidth; ++x) {
+      const int y = kReviewHeight - 1 - row;
+      const Vec2 c((x + 0.5f) * tile, (y + 0.5f) * tile);
+      if (layout[row][x] == '#' && (x + y) % 3 == 0) {
+        for (int k = 1; k <= 7; ++k) {
+          floor->drawSolidCircle(c, tile * (0.45f + k * 0.12f), 0, 32,
+                                 {1, 0.38f, 0.09f, 0.04f});
+        }
+      }
+      if (row == 0 || row + 1 == kReviewHeight || x == 0 ||
+          x + 1 == kReviewWidth || layout[row - 1][x] != '#' ||
+          layout[row + 1][x] != '#') continue;
+      const auto open = [](char v) {
+        return v == '.' || v == 'A' || v == 'B';
+      };
+      if (!open(layout[row][x]) || !open(layout[row][x - 1]) ||
+          !open(layout[row][x + 1])) continue;
+      // Paired brass inlays mark a walkable gap, never a wall or station.
+      for (float sign : {-1.f, 1.f}) {
+        const float edge = tile * 0.4f * sign;
+        const Color4F brass(1, 0.75f, 0.39f, 0.84f);
+        floor->drawSegment(c + Vec2(-tile * 0.34f, edge),
+                           c + Vec2(tile * 0.34f, edge), tile * 0.012f, brass);
+        for (float offset : {0.14f, 0.28f}) {
+          const Vec2 tip = c + Vec2(tile * sign * offset, 0);
+          for (float dy : {-0.09f, 0.09f}) {
+            floor->drawSegment(tip, tip + Vec2(-sign * 0.08f, dy) * tile,
+                               tile * 0.018f, brass);
+          }
+        }
+      }
+    }
+  }
+}
+
+void DrawStovePad(Node* board, Vec2 center, float tile, bool night, bool mini) {
+  auto* pad = DrawNode::create();
+  board->addChild(pad);
+  pad->setPosition(center);
+  pad->setScale(tile / 72.f);
+  const Color4F brass = night ? Color4F(1, 0.82f, 0.5f, 0.92f)
+                              : Color4F(0.53f, 0.25f, 0.09f, 0.85f);
+  pad->drawSolidCircle(Vec2::ZERO, 27, 0, 48,
+                       night ? Color4F(0.14f, 0.07f, 0.18f, 0.62f)
+                             : Color4F(1, 0.92f, 0.75f, 0.75f));
+  pad->drawCircle(Vec2::ZERO, 26, 0, 48, false, brass);
+  if (!mini) {
+    auto* glint = Art(pad, "atelier/kenney/star_07.png", {18, 18}, {22, 22});
+    if (glint) glint->setColor(Color3B(255, 223, 144));
+  }
+  for (float x : {-1.f, 1.f}) {
+    for (float y : {-1.f, 1.f}) {
+      const Vec2 corner(27 * x, 27 * y);
+      pad->drawSegment(corner, {27 * x, 15 * y}, 1, brass);
+      pad->drawSegment(corner, {15 * x, 27 * y}, 1, brass);
+      pad->drawDot({22 * x, 22 * y}, 1.7f, brass);
+    }
+  }
+  Text(board, mini ? "移" : "炉位", mini ? 10 : 15, center.x, center.y,
+       night ? kPaper : kInk);
+}
+
 const char* TileTitle(char tile) {
   switch (tile) {
     case '4': return "蒸锅";
@@ -38,6 +120,28 @@ const char* TileTitle(char tile) {
   }
 }
 }  // namespace
+
+DrawNode* MakeStoveWarning(Node* board, bool blocked) {
+  auto* mark = DrawNode::create();
+  board->addChild(mark, -1);
+  mark->setVisible(false);
+  const Color4F accent = blocked ? Color4F(0.9f, 0.17f, 0.08f, 1)
+                                 : Color4F(1, 0.59f, 0.04f, 1);
+  for (float sign : {-1.f, 1.f}) {
+    for (float t = -18; t < 18; t += 9) {
+      const float edge = sign * 18;
+      const float end = t + (blocked ? 9 : 5);
+      mark->drawSegment({edge, t}, {edge, end}, 1.2f, accent);
+      mark->drawSegment({t, edge}, {end, edge}, 1.2f, accent);
+    }
+    for (float side : {-1.f, 1.f}) {
+      const Vec2 tip(0, sign * (blocked ? 13 : 10));
+      mark->drawSegment(tip, tip + Vec2(side * 4, sign * (blocked ? -3 : 3)),
+                        1.1f, accent);
+    }
+  }
+  return mark;
+}
 
 const char* SupplyTitle(char marker) {
   return IsSupplyMarker(marker) ? TileTitle(marker) : "";
@@ -64,6 +168,9 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
   auto* floor = night ? Art(board, "atelier/dusk.png", center, {w,h})
                       : Art(board, "atelier/noon.png", center, {w,h});
   if (!floor) Panel(board, 0, 0, w, h, night ? kInk : kPaper);
+  auto* accents = DrawNode::create();
+  board->addChild(accents);
+  DrawFloorAccents(accents, layout, tile, night);
   // Keep the light and cabinet contact shadows below all selectable objects.
   if (!night) {
     auto* shade = DrawNode::create();
@@ -103,9 +210,12 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
                              : Color4F(0.38f, 0.19f, 0.12f, 0.38f));
       if (symbol == '.') continue;
       if (LayoutStationId(symbol) || (symbol == '#' && night)) {
-        const float d = tile * 0.46f;
-        contact->drawSolidRect(c - Vec2(d, tile * 0.53f), c + Vec2(d, 0),
-                               Color4F(0.13f, 0.05f, 0.06f, 0.29f));
+        for (int layer = 0; layer < 4; ++layer) {
+          const float d = tile * (0.41f + layer * 0.017f);
+          const float depth = tile * (0.48f + layer * 0.023f);
+          contact->drawSolidRect(c - Vec2(d, depth), c + Vec2(d, 0),
+                                 {0.13f, 0.05f, 0.06f, 0.105f});
+        }
       }
       if (symbol == '#') {
         if (island && x >= 4 && x < 8 && y >= 2 && y < 4) continue;
@@ -146,9 +256,7 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
       }
       const int id = LayoutStationId(symbol);
       if (!id) {
-        if (symbol == 'T')
-          Text(board, mini ? "移" : "备用炉位", mini ? 12 : 14, c.x, c.y,
-               night ? kPaper : kInk);
+        if (symbol == 'T') DrawStovePad(board, c, tile, night, mini);
         continue;
       }
       // Live stations own their icons. Keep A's signs in menus and at the
