@@ -11,7 +11,7 @@
 #include "Map/stove_route.h"
 #include "OrderFlow/kitchen_round.h"
 #include "OrderFlow/level_scenes.h"
-#include "Player/DualInput.h"
+#include "Player/player_controls.h"
 #include "Player/chef_pose.h"
 #include "Player/kitchen_view.h"
 #include "Player/player_interaction.h"
@@ -27,13 +27,11 @@ namespace {
 using Key = cocos2d::EventKeyboard::KeyCode;
 // One lifetime per scene. Rendering consumes positions, never owns them.
 struct SessionState {
-  std::array<PlayerPosition, 2> positions{};
+  PlayerControls controls;
   StoveCue cue;
   float light_time = 0;
-  DualInput input;
   PlayerHands hands;
   std::array<std::unique_ptr<ChefView>, 2> chefs;
-  std::array<Facing, 2> facing{{Facing::Right, Facing::Left}};
   std::array<std::string, 2> feedback;
   KitchenRound round;
   int last_key = -1;
@@ -64,13 +62,7 @@ struct SessionState {
       if (down)
         last[static_cast<unsigned>(b.player)] =
             names[static_cast<unsigned>(b.action)];
-      input.Set(b.player, b.action, down);
-      if (down && b.action != Action::Interact) {
-        constexpr Facing kFacingByAction[] = {Facing::Left, Facing::Right,
-                                              Facing::Up, Facing::Down};
-        facing[static_cast<unsigned>(b.player)] =
-            kFacingByAction[static_cast<unsigned>(b.action)];
-      }
+      controls.Set(b.player, b.action, down);
       return true;
     }
     return false;
@@ -105,7 +97,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     std::string text;
     for (Player p : {Player::One, Player::Two}) {
       auto i = static_cast<unsigned>(p);
-      auto d = session->input.Movement(p);
+      auto d = session->controls.Movement(p);
       if (show_motion) {
         const int item = session->hands.HeldItem(p);
         text += "P" + std::to_string(i + 1) + " 手持 " +
@@ -229,10 +221,10 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     auto place_players = [map, session, light, night]() {
       session->light_time = 0;
       DrawWindowLight(light, night, 0);
+      session->controls.Reset(*map);
       for (unsigned i = 0; i < session->chefs.size(); ++i) {
-        const auto position = StationCenter(map->Spawn(i));
-        session->positions[i] = position;
-        const auto facing = session->facing[i];
+        const auto position = session->controls.positions()[i];
+        const auto facing = session->controls.facing(i);
         session->chefs[i]->Reset(position, facing,
                                  HighlightCell(*map, position, facing));
       }
@@ -355,9 +347,6 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       *map = *LoadReviewLayout(*rows);
       redraw();
       session->hands.Reset();
-      session->input.Clear();
-      session->input.SetPaused(false);
-      session->facing = {{Facing::Right, Facing::Left}};
       session->feedback = {};
       place_players();
     };
@@ -373,11 +362,11 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
 
     interact = [session, map, station_view](Player player) {
       const auto index = static_cast<unsigned>(player);
-      const auto facing = session->facing[index];
-      const Cell cell = InteractionCell(*map, session->positions[index], facing);
+      const auto aim = session->controls.Aim(*map, player);
       StationActionFeedback event;
       session->feedback[index] = InteractAt(
-          session->round, session->hands, player, *map, cell, facing, &event);
+          session->round, session->hands, player, *map, aim.approach,
+          aim.facing, &event);
       station_view->Interact(index, event);
       session->chefs[index]->Interact(
           event.accepted, session->hands.HeldItem(player) != kEmptyHand);
@@ -395,7 +384,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
           if (effective_seconds > 0) {
             session->light_time += static_cast<float>(effective_seconds);
             DrawWindowLight(light, night, session->light_time);
-            const auto& players = session->positions;
+            const auto players = session->controls.positions();
             auto& food = session->round.Stations();
             const bool moved = UpdateStove(food, *map, *rows, players);
             bool move_warning = false;
@@ -419,11 +408,9 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
             }
             station_view->Audio().SetRoundStatus(session->round.Status());
             station_view->Advance(effective_seconds, moved, move_warning);
-            const std::array<Direction, 2> directions{{
-                session->input.Movement(Player::One),
-                session->input.Movement(Player::Two)}};
             const float dt = static_cast<float>(effective_seconds);
-            const auto next = MovePair(*map, players, directions, dt);
+            const auto directions = session->controls.Advance(*map, dt);
+            const auto& next = session->controls.positions();
             for (unsigned i = 0; i < next.size(); ++i) {
               const auto before = players[i];
               const auto position = next[i];
@@ -436,18 +423,18 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
                                    std::to_string(std::lround(position.x)) +
                                    " y=" + std::to_string(std::lround(position.y)));
               }
-              const auto target = HighlightCell(*map, position, session->facing[i]);
+              const auto facing = session->controls.facing(i);
+              const auto target = HighlightCell(*map, position, facing);
               const int id = map->StationAt(target);
               const int hand = session->hands.HeldItem(static_cast<Player>(i));
               const auto hint = ActionHint(food, id, hand);
               SetText(hints[i], hint.empty() ? "" :
                       (i == 0 ? "P1  " : "P2  ") + hint);
               session->chefs[i]->Advance(before, position, directions[i],
-                                          session->facing[i], target, dt);
+                                          facing, target, dt);
             }
-            session->positions = next;
           }
-          session->input.SetPaused(session->round.Status() != RoundStatus::Running);
+          session->controls.SetPaused(session->round.Status() != RoundStatus::Running);
           refresh_round();
         },
         "kitchen_round");
@@ -466,7 +453,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     if (show_motion && !down && (key == Key::KEY_P || key == Key::KEY_R)) {
       if (key == Key::KEY_P) {
         session->round.TogglePause();
-        session->input.SetPaused(session->round.Status() != RoundStatus::Running);
+        session->controls.SetPaused(session->round.Status() != RoundStatus::Running);
       } else {
         restart_round();
       }
@@ -476,7 +463,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     }
     if (show_motion && session->round.Status() != RoundStatus::Running) return;
     if (session->ApplyKey(key, down)) {
-      for (auto p : session->input.TakeRequests()) {
+      for (auto p : session->controls.TakeRequests()) {
         ++session->presses[static_cast<unsigned>(p)];
         if (interact) interact(p);
       }
@@ -486,13 +473,13 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
   };
 #if CC_TARGET_PLATFORM == CC_PLATFORM_MAC
   if (show_motion) {
-    InstallGameKeys(scene, set, [session]() { session->input.Clear(); });
+    InstallGameKeys(scene, set, [session]() { session->controls.Clear(); });
   }
 #endif
 #if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32 || CC_TARGET_PLATFORM == CC_PLATFORM_MAC
   auto* lost = cocos2d::EventListenerCustom::create(
       cocos2d::GLViewImpl::EVENT_WINDOW_UNFOCUSED,
-      [session](cocos2d::EventCustom*) { session->input.Clear(); });
+      [session](cocos2d::EventCustom*) { session->controls.Clear(); });
   scene->getEventDispatcher()->addEventListenerWithSceneGraphPriority(lost, scene);
 #endif
   auto keys = cocos2d::EventListenerKeyboard::create();

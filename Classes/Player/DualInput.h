@@ -44,6 +44,7 @@ class DualInput {
     keys_ = {};
     requests_.clear();
   }
+  bool paused() const { return paused_; }
   void SetPaused(bool paused) {
     if (paused_ != paused) {
       Clear();

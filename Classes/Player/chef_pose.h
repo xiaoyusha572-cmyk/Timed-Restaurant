@@ -69,10 +69,6 @@ inline PlayerPosition CarryPosition(PlayerPosition center, Facing facing) {
           center.y + (dir.y ? 8.f * dir.y : -8.f)};
 }
 
-inline PlayerPosition StationCenter(Cell cell) {
-  return {(cell.x + 0.5f) * kTileSize, (cell.y + 0.5f) * kTileSize};
-}
-
 // portraits.png has two rows and three views per row. Side views share
 // one crop. Coordinates are measured in the original 1536 x 1024 sheet.
 struct ChefPortrait {

@@ -1,4 +1,4 @@
-#include "Player/player_motion.h"
+#include "Player/player_controls.h"
 
 #include <cassert>
 #include <cmath>
@@ -37,6 +37,36 @@ int main() {
   auto map = KitchenMap::Create(
       5, 3, {0, 0, 0, 0, 0, 0, 0, -1, 0, 7, 0, 0, 0, 0, 0}, {{{0, 1}, {3, 1}}});
   assert(map);
+  PlayerControls controls;
+  controls.Reset(*map);
+  assert(controls.positions()[0].x == 20 && controls.positions()[1].x == 140);
+  controls.Set(Player::One, Action::Right, true);
+  controls.Set(Player::Two, Action::Right, true);
+  controls.Advance(*map, 1);
+  assert(controls.positions()[0].x == 70 && controls.positions()[1].x == 150);
+  const auto aim = controls.Aim(*map, Player::Two);
+  assert(map->StationInFront(aim.approach, aim.facing) == 7);
+  controls.Set(Player::Two, Action::Interact, true);
+  controls.Set(Player::Two, Action::Interact, true);
+  controls.Set(Player::One, Action::Interact, true);
+  assert((controls.TakeRequests() == std::vector<Player>{Player::Two, Player::One}));
+  controls.SetPaused(true);
+  controls.Set(Player::Two, Action::Left, true);
+  controls.Set(Player::One, Action::Interact, true);
+  controls.Advance(*map, 1);
+  assert(controls.positions()[1].x == 150 && controls.facing(1) == Facing::Right);
+  assert(controls.TakeRequests().empty());
+  controls.SetPaused(false);
+  assert(controls.Movement(Player::One).x == 0);
+  controls.Set(Player::One, Action::Up, true);
+  controls.Clear();
+  assert(controls.Movement(Player::One).y == 0 && controls.facing(0) == Facing::Up);
+  controls.SetPaused(true);
+  controls.Reset(*map);
+  assert(controls.facing(0) == Facing::Right && controls.facing(1) == Facing::Left);
+  controls.Set(Player::Two, Action::Interact, true);
+  assert(controls.TakeRequests() == std::vector<Player>{Player::Two});
+
   assert(MoveOnMap(*map, {20, 60}, {1, 0}, 20).x == 70);
   assert(MoveOnMap(*map, {140, 60}, {-1, 0}, 20).x == 130);
   assert(MoveOnMap(*map, {140, 60}, {1, 0}, 20).x == 150);
