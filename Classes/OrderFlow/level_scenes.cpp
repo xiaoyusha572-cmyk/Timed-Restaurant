@@ -1,7 +1,7 @@
 #include "OrderFlow/level_scenes.h"
 
 #include "Player/InputProbe.h"
-#include "OrderFlow/order_flow.h"
+#include "OrderFlow/round_hud.h"
 
 namespace kitchen {
 namespace screen {
@@ -14,46 +14,12 @@ const Color3B kMint(168, 222, 190);
 
 namespace {
 
-// Atlas rectangles and destination dimensions are in design points.
-Sprite* Art(Node* parent, const char* file, Vec2 center, Size size,
-            int columns = 1, int rows = 1, int index = 0, int z = 0) {
-  auto* texture = Director::getInstance()->getTextureCache()->addImage(file);
-  if (!texture) return nullptr;
-  const auto extent = texture->getContentSize();
-  float w = extent.width / columns, h = extent.height / rows;
-  auto* sprite = Sprite::createWithTexture(texture,
-      Rect((index % columns) * w, (index / columns) * h, w, h));
-  sprite->setPosition(center);
-  sprite->setScale(size.width / w, size.height / h);
-  parent->addChild(sprite, z);
-  return sprite;
-}
-
 void Fill(DrawNode* draw, float x, float y, float w, float h,
           const Color3B& color) {
   draw->drawSolidRect({x, y}, {x + w, y + h}, Color4F(color));
 }
 
-const char* TileTitle(char tile) {
-  switch (tile) {
-    case '4': return "蒸锅";
-    case '6': return "砧板";
-    case '7': return "烤炉";
-    case '8': return "垃圾桶";
-    case '9': return "装盘 A";
-    case 'P': return "装盘 B";
-    case 'T': return "炉位";
-    case 'S': return "出餐";
-    case 'A': return "P1";
-    case 'B': return "P2";
-    default: return SupplyName(LayoutStationId(tile));
-  }
-}
 }  // namespace
-
-const char* SupplyTitle(char marker) {
-  return IsSupplyMarker(marker) ? TileTitle(marker) : "";
-}
 
 Scene* Background() {
   auto* scene = Scene::create();
@@ -100,8 +66,15 @@ MenuItem* Button(Node* parent, const std::string& title, float x, float y,
     node->addChild(face);
     face->setPosition(width/2, 22);
     face->setScale(pressed ? 0.97f : 1.f);
-    Panel(face, -width/2, -25, width, 44, Color3B(115, 64, 46));
+    Panel(face, -width/2 - 1, -25, width + 2, 48, Color3B(102, 54, 40));
+    Panel(face, -width/2, -24, width, 46, Color3B(195, 126, 77));
     Panel(face, -width/2, -22, width, 44, fill);
+    auto* glaze = DrawNode::create();
+    face->addChild(glaze);
+    const float edge = width / 2 - 10;
+    glaze->drawSegment({-edge, 19}, {edge, 19}, 1, Color4F(1, 1, 1, 0.6f));
+    for (float x : {-edge, edge})
+      glaze->drawDot({x, 0}, 1.7f, Color4F(0.48f, 0.24f, 0.13f, 0.5f));
     Text(face, title, 17, 0, 0, kInk);
     return node;
   };
@@ -119,142 +92,6 @@ const char* LevelTitle(const ReviewLevel& level) {
   return level.name;
 }
 
-// 地图缩略图和游戏共用同一份布局。文件从上往下写，场景坐标从下往上数。
-void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
-                bool show_spawns, bool night, bool station_icons) {
-  const bool mini = tile < 40;
-  const float w = tile * kReviewWidth, h = tile * kReviewHeight;
-  const auto center = Vec2(w/2, h/2);
-  auto* floor = night ? Art(board, "atelier/floors.png", center, {w,h}, 1, 2, 1)
-                      : Art(board, "atelier/noon.png", center, {w,h});
-  if (!floor) Panel(board, 0, 0, w, h, kPaper);
-  // Keep the light and cabinet contact shadows below all selectable objects.
-  if (!night) {
-    auto* shade = DrawNode::create();
-    board->addChild(shade);
-    for (int k = 1; k <= 8; ++k) {
-      const float depth = k * tile * 0.035f;
-      shade->drawSolidRect({0, h - depth}, {w, h}, {0.38f,0.16f,0.08f,0.027f});
-    }
-  }
-  // If the footprint is edited, render only the remaining solid tiles.
-  const bool island = !night && layout[2].compare(4, 4, "####") == 0 &&
-                      layout[3].compare(4, 4, "####") == 0;
-  if (island) {
-    auto* shade = DrawNode::create();
-    board->addChild(shade);
-    for (int k = 1; k <= 8; ++k) {
-      const float d = tile * k * 0.025f;
-      shade->drawSolidRect({4*tile + d*0.35f, 2*tile - d},
-                           {8*tile + d*0.75f, 4*tile - d},
-                           {0.36f,0.15f,0.08f,0.05f});
-    }
-    if (!Art(board, "atelier/island.png", center, {4*tile, 2*tile}))
-      Panel(board, 4*tile, 2*tile, 4*tile, 2*tile, Color3B(183, 102, 74));
-  }
-  auto* grid = DrawNode::create();
-  board->addChild(grid);
-  for (int y = 0; y < kReviewHeight; ++y) {
-    for (int x = 0; x < kReviewWidth; ++x) {
-      const char symbol = layout[kReviewHeight - 1 - y][x];
-      const Vec2 c((x + 0.5f)*tile, (y + 0.5f)*tile);
-      if (show_spawns && !mini)
-        grid->drawRect({x*tile,y*tile}, {(x+1)*tile,(y+1)*tile},
-                       Color4F(0.38f,0.19f,0.12f,0.38f));
-      if (symbol == '.') continue;
-      if (symbol == '#') {
-        if (island && x >= 4 && x < 8 && y >= 2 && y < 4) continue;
-        const int variant = night ? (y == 1 || y == 4) : (x+y)%5 == 1;
-        if (night && variant && Art(board, "atelier/lantern.png", c, {tile,tile}))
-          continue;
-        Art(board, "atelier/walls_detail.png", c, {tile,tile}, 4, 1,
-            2*night + variant);
-        continue;
-      }
-      if (symbol == 'A' || symbol == 'B') {
-        if (show_spawns) {
-          const float side = tile * 0.96f;
-          Art(board, "atelier/portraits.png", c, {side, side}, 3, 2,
-              symbol == 'A' ? 0 : 3);
-          const float r = tile * 0.15f;
-          const Vec2 pin(c.x - tile*0.28f, c.y + tile*0.26f);
-          auto* badge = DrawNode::create();
-          board->addChild(badge);
-          if (symbol == 'A') {
-            badge->drawSolidCircle(pin, r, 0, 20, Color4F(0.78f,0.18f,0.11f,1));
-          } else {
-            const Vec2 points[] = {pin + Vec2(0,r), pin + Vec2(1.3f*r,0),
-                                   pin - Vec2(0,r), pin - Vec2(1.3f*r,0)};
-            badge->drawSolidPoly(points, 4, Color4F(0.05f,0.28f,0.6f,1));
-          }
-          Text(board, TileTitle(symbol), mini ? 7 : 12, pin.x, pin.y, kPaper);
-        }
-        continue;
-      }
-      const int id = LayoutStationId(symbol);
-      if (!id) {
-        if (symbol == 'T')
-          Text(board, mini ? "移" : "备用炉位", mini ? 12 : 14, c.x, c.y,
-               night ? kPaper : kInk);
-        continue;
-      }
-      // Live stations own their icons. Keep A's signs in menus and at the
-      // serving point, which has no FoodStations renderer.
-      if (station_icons && symbol != 'S') {
-        const bool supply = IsSupplyMarker(symbol);
-        if (night || !Art(board, "atelier/surrounds.png", c, {tile,tile},
-                          2, 1, supply ? 0 : 1)) {
-          Panel(board, x*tile+3, y*tile+3, tile-6, tile-6, Color3B(142, 83, 60));
-          Panel(board, x*tile+5, y*tile+6, tile-10, tile-11,
-                supply ? Color3B(210,226,173) : Color3B(255,219,164));
-        }
-        Text(board, TileTitle(symbol), id == 3 ? 13 : 15, c.x, c.y-tile*0.31f, kInk);
-        continue;
-      }
-      const float side = tile * 0.95f;
-      const bool drawn = Art(board, "atelier/signs.png", c, {side, side},
-                             11, 1, id == kSecondPlatingId ? 8 : id - 1) != nullptr;
-      Text(board, mini ? std::to_string(id) : TileTitle(symbol),
-           mini ? 10 : (id == 3 ? 13 : 15), c.x,
-           c.y - (drawn ? side * 0.23f : 0.f), kInk);
-    }
-  }
-}
-
-void KitchenBackdrop(Node* scene, bool night, bool editor) {
-  const auto wood = night ? Color3B(41, 32, 58) : Color3B(85, 45, 41);
-  const auto rim = night ? Color3B(187, 89, 55) : Color3B(202, 124, 83);
-  scene->addChild(LayerColor::create(Color4B(wood)), -8);
-  auto* frame = Node::create();
-  scene->addChild(frame, -6);
-  const float y = editor ? 138 : 120;
-  Panel(frame, 40, y - 7, 880, 446, rim);
-  if (!night && !editor) {
-    Art(frame, "atelier/noon_trim.png", {24,336}, {48,432}, 3, 1, 0, 1);
-    Art(frame, "atelier/noon_trim.png", {936,336}, {48,432}, 3, 1, 1, 1);
-    Art(frame, "atelier/walls.png", {480,612}, {960,120}, 1, 2, 0);
-    return;
-  }
-  auto* trim = DrawNode::create();
-  frame->addChild(trim);
-  for (float x : {21.f, 939.f}) {
-    for (float row : {0.5f, 2.5f, 4.5f}) {
-      const Vec2 c(x, y + 72*row);
-      for (int i = 0; i < 5; ++i) {
-        const float a = i * 1.256637f;
-        trim->drawSolidCircle(c + Vec2::forAngle(a)*5, 3.4f, 0, 10, Color4F(rim));
-      }
-      trim->drawSolidCircle(c, 2.5f, 0, 10, Color4F(kGold));
-    }
-  }
-  if (!editor) {
-    Art(frame, "atelier/walls.png", {480, 612}, {960, 120}, 1, 2, night);
-  } else {
-    Panel(frame, 40, 644, 880, 52, night ? Color3B(73, 51, 82)
-                                        : Color3B(126, 62, 53));
-  }
-}
-
 }  // namespace screen
 
 cocos2d::Scene* CreateKitchenScene(const ReviewLevel& level, bool trial) {
@@ -267,7 +104,8 @@ cocos2d::Scene* CreateLevelMenu() {
   using namespace cocos2d;
   using namespace screen;
   auto* scene = Background();
-  Art(scene, "atelier/shop.png", {480,360}, {960,720}, 1, 1, 0, -5);
+  DrawMenuBackdrop(scene);
+  Text(scene, "限 时 餐 厅", 39, 481, 618, Color3B(87, 35, 19));
   Text(scene, "限 时 餐 厅", 39, 480, 621, kPaper);
 #if (CC_TARGET_PLATFORM == CC_PLATFORM_WIN32) || (CC_TARGET_PLATFORM == CC_PLATFORM_MAC) || (CC_TARGET_PLATFORM == CC_PLATFORM_LINUX)
   Button(scene, "全屏 / 窗口", 881, 464, 116, kMint, []() {
@@ -296,19 +134,19 @@ cocos2d::Scene* CreateLevelMenu() {
     rings[i] = ring;
     card->addChild(ring, -1);
     Panel(ring, -5, 77, 442, 335, kGold);
+    Panel(card, -2, 79, 436, 330, Color3B(94, 49, 34));
     Panel(card, 0, 82, 432, 325, kPaper);
+    Panel(card, 21, 163, 390, 198, i ? Color3B(64, 47, 76)
+                                     : Color3B(178, 104, 61));
     Panel(card, 0, 400, 432, 7, i ? Color3B(89, 88, 126) : Color3B(223, 118, 94));
-    Text(card, LevelTitle(levels[i]), 23, 24, 378, kInk, 0);
-    Text(card, i ? "灯笼夜市 · 进阶" : "暖阳午市 · 入门", 16, 342, 378, kInk);
-    auto* preview = Node::create();
-    preview->setPosition(24, 166);
-    card->addChild(preview, 1);
-    DrawLayout(preview, levels[i].layout, 32, true, i == 1);
-    const auto bestKey = std::string("kitchen.best.five.") + levels[i].id;
-    const int best = UserDefault::getInstance()->getIntegerForKey(bestKey.c_str(), 0);
-    Text(card, "150 秒   /   目标 75 分   /   移动烤炉", 14, 24, 149, kInk, 0);
-    Text(card, best ? "最佳 " + std::to_string(best) + " 分 · " +
-         std::to_string(RoundStars(best)) + " 星" : "暂无纪录", 14, 408, 149, kInk, 1);
+    const Color3B accent = i ? Color3B(63, 53, 99) : Color3B(143, 59, 35);
+    Panel(card, 23, 365, 40, 27, accent);
+    Text(card, i ? "02" : "01", 17, 43, 378, kPaper);
+    Text(card, LevelTitle(levels[i]), 23, 74, 378, accent, 0);
+    Text(card, i ? "灯笼夜市 · 进阶" : "暖阳午市 · 入门", 16, 342, 378, accent);
+    DrawLevelPreview(card, levels[i], {24, 166});
+    Text(card, "150 秒 · 目标 75 分 · 双装盘台 · 移动烤炉", 13, 24, 148, accent, 0);
+    DrawLevelRecord(card, levels[i], accent);
     Button(card, "开始游戏  " + std::to_string(i + 1), 137, 112, 226,
            kGold, [i, open]() { open(i, false); });
     Button(card, "编辑地图", 336, 112, 144, kMint, [i, open]() { open(i, true); });
@@ -317,7 +155,9 @@ cocos2d::Scene* CreateLevelMenu() {
   auto select = [cards, rings, selected](unsigned choice) {
     *selected = choice;
     for (unsigned i = 0; i < cards.size(); ++i) {
-      cards[i]->setPositionY(choice == i ? 6 : 0);
+      cards[i]->stopAllActions();
+      cards[i]->runAction(EaseSineOut::create(MoveTo::create(
+          0.12f, Vec2(cards[i]->getPositionX(), choice == i ? 6.f : 0.f))));
       rings[i]->setVisible(choice == i);
     }
   };
@@ -333,6 +173,7 @@ cocos2d::Scene* CreateLevelMenu() {
     }
   };
   scene->getEventDispatcher()->addEventListenerWithSceneGraphPriority(hover, scene);
+  Panel(scene, 148, 8, 664, 60, Color3B(75, 39, 32));
   Text(scene, "← → 选关       回车 开始       E 编辑       1 / 2 快速进入",
        15, 480, 53, kGold);
   Text(scene, "P1   WASD + E        P2   方向键 + /",

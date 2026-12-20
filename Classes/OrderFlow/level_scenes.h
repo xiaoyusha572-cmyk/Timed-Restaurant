@@ -4,7 +4,7 @@
 #include <functional>
 #include <memory>
 
-#include "Map/review_levels.h"
+#include "Map/layout_view.h"
 #include "cocos2d.h"
 
 namespace kitchen {
@@ -21,8 +21,6 @@ extern const cocos2d::Color3B kGold;
 extern const cocos2d::Color3B kMint;
 
 cocos2d::Scene* Background();
-void KitchenBackdrop(cocos2d::Node* scene, bool night, bool editor);
-const char* SupplyTitle(char marker);
 cocos2d::Label* Text(cocos2d::Node* parent, const std::string& value, float size,
                      float x, float y, const cocos2d::Color3B& color,
                      float anchor_x = 0.5f);
@@ -32,8 +30,6 @@ cocos2d::MenuItem* Button(cocos2d::Node* parent, const std::string& title,
                          float x, float y, float width,
                          const cocos2d::Color3B& fill,
                          const std::function<void()>& activate);
-void DrawLayout(cocos2d::Node* board, const ReviewLayout& layout, float tile,
-                bool show_spawns, bool night, bool station_icons = false);
 const char* LevelTitle(const ReviewLevel& level);
 }  // namespace screen
 }  // namespace kitchen

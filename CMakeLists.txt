@@ -58,6 +58,7 @@ endif()
 list(APPEND GAME_SOURCE
      Classes/AppDelegate.cpp
      Classes/FoodStation/station_feedback.cpp
+     Classes/Map/layout_view.cpp
      Classes/Player/InputProbe.cpp
      Classes/Player/kitchen_view.cpp
      Classes/Player/station_actions.cpp
@@ -70,6 +71,8 @@ list(APPEND GAME_SOURCE
 list(APPEND GAME_HEADER
      Classes/AppDelegate.h
      Classes/FoodStation/station_feedback.h
+     Classes/Map/layout_view.h
+     Classes/Player/player_controls.h
      Classes/Player/kitchen_view.h
      Classes/Player/station_actions.h
      Classes/HelloWorldScene.h

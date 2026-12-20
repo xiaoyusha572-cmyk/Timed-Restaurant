@@ -8,6 +8,8 @@
 namespace kitchen {
 namespace screen {
 
+void DrawLevelRecord(cocos2d::Node* card, const ReviewLevel& level, cocos2d::Color3B accent);
+
 // Nodes belong to the scene. One view is shared by the frame and input callbacks.
 class RoundHud {
  public:
@@ -18,8 +20,9 @@ class RoundHud {
   bool HandleKey(Key key);
   void Refresh(const HudSnapshot& hud);
   void TickFeedback(float seconds);
-  void Delivery(const DeliveryResult& result, cocos2d::Vec2 exit);
-  void Hand(unsigned i, const std::string& held, const std::string& feedback);
+  void Interaction(unsigned player, const std::string& message,
+                   const DeliveryResult& result, cocos2d::Vec2 exit);
+  void Hand(unsigned i, const std::string& held);
 
  private:
   struct Ticket {
@@ -50,6 +53,7 @@ class RoundHud {
   cocos2d::Label* breakdown_[4];
   std::deque<std::pair<std::string, cocos2d::Color3B>> pending_;
   float feedbackLeft_ = 0;
+  float messageLeft_[2]{};
   cocos2d::Label *score_[2], *hand_[2], *message_[2], *keys_[2];
   std::function<void()> toggle_, restart_, leave_;
   std::string bestKey_;

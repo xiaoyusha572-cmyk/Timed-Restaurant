@@ -57,6 +57,11 @@ inline RoundConfig KitchenOrders(const ReviewLevel& level) {
 // 联调场景用同一局状态来推进订单和工位。
 class KitchenRound {
  public:
+  bool StartLevel(const ReviewLevel& level) {
+    const auto orders = KitchenOrders(level);
+    return !orders.orders.empty() && Start(orders, ScoringMode::Streak);
+  }
+
   bool Start(const RoundConfig& config, ScoringMode mode = ScoringMode::Standard) {
     if (!flow_.Start(config, mode)) return false;
     stations_.Reset();

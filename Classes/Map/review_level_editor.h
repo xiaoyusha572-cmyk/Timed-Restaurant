@@ -75,10 +75,16 @@ class ReviewLevelEditor {
     auto draft = layout_;
     char& source = draft[kReviewHeight - 1 - from.y][from.x];
     if (source == '.' || source == '#') return result;
+    const bool spawn = source == 'A' || source == 'B';
+    const auto cells = spawn ? SpawnDestinations(layout_, source) : SpawnCells{};
     for (int y = 0; y < kReviewHeight; ++y) {
       for (int x = 0; x < kReviewWidth; ++x) {
         char& target = draft[kReviewHeight - 1 - y][x];
         if (target != '.') continue;
+        if (spawn) {
+          result[y][x] = cells[SpawnIndex({x, y})];
+          continue;
+        }
         std::swap(source, target);
         result[y][x] = static_cast<bool>(LoadReviewLayout(draft));
         std::swap(source, target);

@@ -37,6 +37,10 @@ inline PlayerPosition AdvancePlayer(PlayerPosition position,
 constexpr int kTileSize = 40;
 constexpr int kFootRadius = 10;
 
+inline PlayerPosition StationCenter(Cell cell) {
+  return {(cell.x + 0.5f) * kTileSize, (cell.y + 0.5f) * kTileSize};
+}
+
 inline int FirstFootCell(float center) {
   return static_cast<int>(std::floor((center - kFootRadius) / kTileSize));
 }

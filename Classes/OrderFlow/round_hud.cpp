@@ -20,6 +20,11 @@ constexpr float kFeedbackSeconds = 2.f;
 constexpr char kVolume[] = "kitchen.order.volume";
 constexpr char kTaught[] = "kitchen.tutorial.five.v2";
 
+// 选关读分和结算存分共用同一个关卡编号。
+std::string BestKey(const ReviewLevel& level) {
+  return std::string("kitchen.best.five.") + level.id;
+}
+
 void Fit(Label* label, const std::string& text, float width) {
   if (label->getString() == text) return;
   label->setString(text);
@@ -126,8 +131,16 @@ void Pop(Node* parent, const std::string& value, float x, float y, Color3B color
 }
 }  // namespace
 
+void DrawLevelRecord(Node* card, const ReviewLevel& level, Color3B accent) {
+  const auto key = BestKey(level);
+  const int best = UserDefault::getInstance()->getIntegerForKey(key.c_str(), 0);
+  const auto record = best ? "最佳 " + std::to_string(best) + " 分 · " +
+      std::to_string(RoundStars(best)) + " 星" : "暂无纪录";
+  Text(card, record, 14, 408, 148, accent, 1);
+}
+
 RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
-    : bestKey_(std::string("kitchen.best.five.") + level.id), trial_(trial),
+    : bestKey_(BestKey(level)), trial_(trial),
       taught_(trial || UserDefault::getInstance()->getBoolForKey(kTaught, false)) {
   volume_ = UserDefault::getInstance()->getIntegerForKey(kVolume, 60);
   volume_ = std::max(0, std::min(100, volume_));
@@ -340,7 +353,12 @@ void RoundHud::SetVolume(int value) {
   Play("tick");
 }
 
-void RoundHud::Delivery(const DeliveryResult& result, Vec2 exit) {
+void RoundHud::Interaction(unsigned player, const std::string& message,
+                           const DeliveryResult& result, Vec2 exit) {
+  // 普通操作短暂提示，出餐时多留一点时间看分数。
+  Fit(message_[player], message.empty() ? " " : message, 295);
+  messageLeft_[player] = result.status == DeliveryStatus::None ? 1.2f : kFeedbackSeconds;
+  if (result.status == DeliveryStatus::None) return;
   if (result.status != DeliveryStatus::Served) {
     if (lastReject_ == 0 || lastReject_ - timeLeft_ >= .5) {
       lastReject_ = timeLeft_;
@@ -372,6 +390,10 @@ void RoundHud::Delivery(const DeliveryResult& result, Vec2 exit) {
 
 void RoundHud::Reset() {
   StopCues();
+  for (unsigned i = 0; i < 2; ++i) {
+    messageLeft_[i] = 0;
+    message_[i]->setString(" ");
+  }
   announced_ = 0;
   lastReject_ = 0;
   rewardLeft_ = 0;
@@ -389,9 +411,8 @@ void RoundHud::Reset() {
   rail_->setVisible(true);
 }
 
-void RoundHud::Hand(unsigned i, const std::string& held, const std::string& feedback) {
+void RoundHud::Hand(unsigned i, const std::string& held) {
   Fit(hand_[i], "手持  " + held, 295);
-  Fit(message_[i], feedback.empty() ? " " : feedback, 295);
   Fit(keys_[i], i ? "方向键 + /" : "WASD + E", 145);
 }
 
@@ -459,6 +480,10 @@ void RoundHud::MarkExpired(const Ticket& ticket) {
 
 void RoundHud::TickFeedback(float seconds) {
   if (paused_) return;
+  for (unsigned i = 0; i < 2; ++i) {
+    if (messageLeft_[i] > 0 && (messageLeft_[i] -= seconds) <= 0)
+      message_[i]->setString(" ");
+  }
   if (rewardLeft_ > 0 && (rewardLeft_ -= seconds) <= 0) reward_->setVisible(false);
   if (feedbackLeft_ > 0 && (feedbackLeft_ -= seconds) > 0) return;
   feedbackBox_->setVisible(!pending_.empty());

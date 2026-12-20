@@ -73,7 +73,10 @@ class EditorUI {
     pending_ = Pending::None;
     const float x = 48 + 136 * static_cast<int>(tool);
     tool_line_->clear();
-    tool_line_->drawSolidRect({x, 579}, {x + 124, 583}, Color4F(kGold));
+    // A small pointer remains legible without relying on colour.
+    tool_line_->drawSegment({x + 8, 580}, {x + 116, 580}, 1.5f, Color4F(kGold));
+    tool_line_->drawTriangle({x + 55, 580}, {x + 69, 580}, {x + 62, 573},
+                             Color4F(kGold));
     Redraw();
     if (tool == Tool::Move) Hint("点选工位或出生点，再点一个空格放下");
     if (tool == Tool::Wall) Hint("点击空地放置墙体");
@@ -242,6 +245,7 @@ class EditorUI {
     if (source_.x >= 0) {
       auto* outline = DrawNode::create();
       const Vec2 origin(source_.x * kCellSize, source_.y * kCellSize);
+      outline->drawRect(origin, origin + Vec2(kCellSize, kCellSize), Color4F::WHITE);
       for (int inset = 1; inset <= 3; ++inset) {
         outline->drawRect(origin + Vec2(inset, inset),
                           origin + Vec2(kCellSize - inset, kCellSize - inset),
@@ -253,7 +257,9 @@ class EditorUI {
           if (editor_.Layout()[kReviewHeight - 1 - y][x] != '.') continue;
           const bool valid = destinations[y][x];
           const Vec2 c((x + 0.5f) * kCellSize, (y + 0.5f) * kCellSize);
-          outline->drawSolidCircle(c, 10, 0, 16, Color4F(1, 0.97f, 0.84f, 0.92f));
+          outline->drawSolidCircle(c - Vec2(0, 1), 11, 0, 20,
+                                   Color4F(0.17f, 0.09f, 0.12f, 0.45f));
+          outline->drawSolidCircle(c, 10, 0, 20, Color4F(1, 0.97f, 0.84f, 0.96f));
           const Color4F color = valid ? Color4F(0.05f, 0.5f, 0.35f, 0.85f)
                                       : Color4F(0.92f, 0.17f, 0.1f, 1);
           if (valid) {
