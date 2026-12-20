@@ -44,7 +44,7 @@ class ChefView {
 };
 
 // Borrowed nodes use board coordinates. Attach art at local (0, 0).
-void SyncStationAnchors(cocos2d::Node* layer, const KitchenMap& map);
+void SyncStationAnchors(cocos2d::Node* layer, const KitchenMap& map, bool night);
 cocos2d::Node* StationAnchor(cocos2d::Node* layer, int id);
 void DrawWindowLight(cocos2d::DrawNode* light, bool night, float time);
 void DrawKitchenEdges(cocos2d::Node* board, const KitchenMap& map);

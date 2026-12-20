@@ -104,6 +104,45 @@ void DrawStovePad(Node* board, Vec2 center, float tile, bool night, bool mini) {
        night ? kPaper : kInk);
 }
 
+// Model the worktop in local 40-point cells. Only the pictogram comes
+// from the atlas; its label and bevel belong to the menu, not the room.
+void DrawCounterTop(DrawNode* top, int id, bool night) {
+  const bool food = SupplyName(id)[0] != 0;
+  // Cover only the idle drawing, leaving the live feedback layer intact.
+  auto* wood = Art(top, "atelier/prep_benches.png", {0, 6}, {36, 36},
+                   2, 1, night);
+  if (wood) {
+    auto crop = wood->getTextureRect();
+    crop.origin.x += crop.size.width * .09f;
+    crop.origin.y += crop.size.height * .05f;
+    crop.size.width *= .82f;
+    crop.size.height *= .54f;
+    wood->setTextureRect(crop);
+  }
+  top->drawSolidCircle({1,4}, 8, 0, 24, {.25f,.1f,.04f,.12f});
+  auto* icon = Art(top, "atelier/signs.png", {0,6}, {40,40}, 11,1,
+                   id == kSecondPlatingId ? 8 : id-1);
+  if (!icon) return;
+  auto r = icon->getTextureRect();
+  const float w = r.size.width;
+  r.origin.x += .12f*w;
+  r.origin.y += .064f*w;
+  r.size = Size(.76f*w,.48f*w);
+  icon->setTextureRect(r);
+  icon->setScale((food ? 25.f : 32.f)/w);
+  // Multiply the pale backing into the worktop instead of painting a card.
+  icon->setBlendFunc(BlendFunc{backend::BlendFactor::DST_COLOR, backend::BlendFactor::ONE_MINUS_SRC_ALPHA});
+}
+
+void DrawCounter(Node* board, Vec2 c, float tile, int id, bool night) {
+  auto* base = DrawNode::create();
+  board->addChild(base);
+  base->setPosition(c);
+  base->setScale(tile/40);
+  Art(base, "atelier/prep_benches.png", {0,0}, {40,40}, 2,1, night, -1);
+  if (id == 10) DrawCounterTop(base, id, night);
+}
+
 const char* TileTitle(char tile) {
   switch (tile) {
     case '4': return "蒸锅";
@@ -165,20 +204,13 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
   const bool mini = tile < 40;
   const float w = tile * kReviewWidth, h = tile * kReviewHeight;
   const auto center = Vec2(w/2, h/2);
-  auto* floor = night ? Art(board, "atelier/dusk.png", center, {w,h})
-                      : Art(board, "atelier/noon.png", center, {w,h});
-  if (!floor) Panel(board, 0, 0, w, h, night ? kInk : kPaper);
-  auto* accents = DrawNode::create();
-  board->addChild(accents);
-  DrawFloorAccents(accents, layout, tile, night);
-  // Keep the light and cabinet contact shadows below all selectable objects.
-  if (!night) {
-    auto* shade = DrawNode::create();
-    board->addChild(shade);
-    for (int k = 1; k <= 8; ++k) {
-      const float depth = k * tile * 0.035f;
-      shade->drawSolidRect({0, h - depth}, {w, h}, {0.38f,0.16f,0.08f,0.027f});
-    }
+  if (!station_icons) {
+    auto* floor = Art(board, night ? "atelier/dusk.png" : "atelier/noon.png",
+                      center, {w,h});
+    if (!floor) Panel(board, 0, 0, w, h, night ? kInk : kPaper);
+    auto* accents = DrawNode::create();
+    board->addChild(accents);
+    DrawFloorAccents(accents, layout, tile, night);
   }
   // If the footprint is edited, render only the remaining solid tiles.
   const bool island = !night && layout[2].compare(4, 4, "####") == 0 &&
@@ -212,7 +244,7 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
       if (LayoutStationId(symbol) || (symbol == '#' && night)) {
         for (int layer = 0; layer < 4; ++layer) {
           const float d = tile * (0.41f + layer * 0.017f);
-          const float depth = tile * (0.48f + layer * 0.023f);
+          const float depth = tile * (0.45f + layer * 0.017f);
           contact->drawSolidRect(c - Vec2(d, depth), c + Vec2(d, 0),
                                  {0.13f, 0.05f, 0.06f, 0.105f});
         }
@@ -259,17 +291,10 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
         if (symbol == 'T') DrawStovePad(board, c, tile, night, mini);
         continue;
       }
-      // Live stations own their icons. Keep A's signs in menus and at the
-      // serving point, which has no FoodStations renderer.
-      if (station_icons && symbol != 'S') {
-        const bool supply = IsSupplyMarker(symbol);
-        if (!Art(board, "atelier/counters.png", c, {tile,tile},
-                          2, 1, supply ? 0 : 1)) {
-          Panel(board, x*tile+3, y*tile+3, tile-6, tile-6, Color3B(142, 83, 60));
-          Panel(board, x*tile+5, y*tile+6, tile-10, tile-11,
-                supply ? Color3B(210,226,173) : Color3B(255,219,164));
-        }
-        Text(board, TileTitle(symbol), id == 3 ? 12 : 14, c.x, c.y-tile*0.335f, kInk);
+      if (station_icons) {
+        DrawCounter(board, c, tile, id, night);
+        Text(board, TileTitle(symbol), id == 3 ? 9 : 11, c.x,
+             c.y - tile * .277f, kInk);
         continue;
       }
       const float side = tile * 0.95f;
@@ -282,25 +307,51 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
   }
 }
 
+void AttachIdleSign(Node* anchor, int id, bool night) {
+  // Keep the animated bin lid. The serving bell has its own static drawing.
+  if (id == 8 || id == 10) return;
+  auto* top = DrawNode::create();
+  anchor->addChild(top, 1);
+  top->setName("idle-sign");
+  DrawCounterTop(top, id, night);
+}
+
 void KitchenBackdrop(Node* scene, bool night, bool editor) {
   const auto wood = night ? Color3B(41, 32, 58) : Color3B(85, 45, 41);
   const auto rim = night ? Color3B(187, 89, 55) : Color3B(202, 124, 83);
   scene->addChild(LayerColor::create(Color4B(wood)), -8);
   auto* frame = Node::create();
   scene->addChild(frame, -6);
-  const float y = editor ? 138 : 120;
-  Panel(frame, 40, y - 7, 880, 446, rim);
   const char* trim = night ? "atelier/dusk_trim.png" : "atelier/noon_trim.png";
-  for (int i = 0; i < 2; ++i)
-    Art(frame, trim, {i ? 936.f : 24.f, y + 216}, {48, 432}, 3, 1, i, 1);
   if (editor) {
+    Panel(frame, 40, 131, 880, 446, rim);
+    for (int i = 0; i < 2; ++i)
+      Art(frame, trim, {i ? 936.f : 24.f, 354}, {48, 432}, 3, 1, i, 1);
     Panel(frame, 40, 644, 880, 52, night ? Color3B(73, 51, 82)
                                         : Color3B(126, 62, 53));
     Panel(frame, 40, 86, 880, 36, night ? Color3B(61, 46, 76)
                                        : Color3B(112, 57, 42));
-  } else {
-    Art(frame, "atelier/walls.png", {480, 612}, {960, 120}, 1, 2, night);
+    return;
   }
+
+  // Fit the cabinetry and the playable floor independently at their shared
+  // toe kick. This leaves the continuous corners intact under the order rail.
+  const float floorHeight = kReviewHeight * kPlayTile;
+  const float wallHeight = 552 - kPlayBottom - floorHeight;
+  const float split = night ? .292f : .258f;
+  const float start = night ? .079f : .046f;
+  const auto band = [frame, night](float from, float to, float y, float height) {
+    auto* room = Art(frame, "atelier/kitchen_rooms.png", {480, y+height/2},
+                     {960,height}, 1,2,night);
+    if (!room) return;
+    auto r = room->getTextureRect();
+    r.origin.y += from * r.size.height;
+    r.size.height *= to - from;
+    room->setTextureRect(r);
+    room->setScaleY(height / r.size.height);
+  };
+  band(split, .999f, kPlayBottom, floorHeight);
+  band(start, split, kPlayBottom + floorHeight, wallHeight);
 }
 
 }  // namespace screen
