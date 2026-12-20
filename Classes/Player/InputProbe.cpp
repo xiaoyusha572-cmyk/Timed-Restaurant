@@ -12,6 +12,7 @@
 #include "OrderFlow/kitchen_round.h"
 #include "OrderFlow/level_scenes.h"
 #include "OrderFlow/round_hud.h"
+#include "Player/movement_cues.h"
 #include "Player/player_controls.h"
 #include "Player/chef_pose.h"
 #include "Player/kitchen_view.h"
@@ -29,6 +30,7 @@ using Key = cocos2d::EventKeyboard::KeyCode;
 // One lifetime per scene. Rendering consumes positions, never owns them.
 struct SessionState {
   PlayerControls controls;
+  MovementCues movement_cues;
   StoveCue cue;
   float light_time = 0;
   PlayerHands hands;
@@ -198,6 +200,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       session->light_time = 0;
       DrawWindowLight(light, night, 0);
       session->controls.Reset(*map);
+      session->movement_cues = MovementCues{};
       for (unsigned i = 0; i < session->chefs.size(); ++i) {
         const auto position = session->controls.positions()[i];
         const auto facing = session->controls.facing(i);
@@ -268,6 +271,13 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
           aim.facing, &event, &delivery);
       hud->Interaction(index, message, delivery, exitPoint);
       station_view->Interact(index, event);
+      // Other transfers already have a one-shot in StationFeedbackView.
+      if (event.accepted && event.status == InteractionStatus::StartedHeating) {
+        station_view->Audio().PlayOneShot("player/oven_slide.ogg", 0.68f);
+      } else if (event.accepted &&
+                 event.status == InteractionStatus::StartedSteaming) {
+        station_view->Audio().PlayOneShot("player/steamer_drop.ogg", 0.78f);
+      }
       sync_sign(event.station);
       session->chefs[index]->Interact(
           event.accepted, session->hands.HeldItem(player) != kEmptyHand);
@@ -289,6 +299,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
             auto& food = session->round.Stations();
             const bool moved = UpdateStove(food, *map, *rows, players);
             bool move_warning = false;
+            bool stove_blocked = false;
             if (moved) redraw();
             StationSnapshot stove{};
             if (food.ReadStation(kStoveStation, stove)) {
@@ -297,7 +308,8 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
               const bool visible = state != StoveCue::State::Hidden;
               move_warning = state == StoveCue::State::Soon;
               warning->setVisible(move_warning);
-              blocked->setVisible(state == StoveCue::State::Blocked);
+              stove_blocked = state == StoveCue::State::Blocked;
+              blocked->setVisible(stove_blocked);
               if (move_warning) {
                 const float wave = std::sin(session->light_time * 6.f);
                 warning->setScale(0.97f + 0.03f * wave);
@@ -309,9 +321,26 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
             }
             station_view->Audio().SetRoundStatus(session->round.Status());
             station_view->Advance(effective_seconds, moved, move_warning);
+            if (session->movement_cues.EnteredBlockedStove(stove_blocked)) {
+              station_view->Audio().PlayOneShot("player/blocked.ogg", 0.67f);
+            }
             const float dt = static_cast<float>(effective_seconds);
             const auto directions = session->controls.Advance(*map, dt);
             const auto& next = session->controls.positions();
+            using Sound = MovementCues::Sound;
+            switch (session->movement_cues.Advance(players, next, directions, dt)) {
+              case Sound::Step:
+                station_view->Audio().PlayOneShot("player/step.ogg", 0.80f);
+                break;
+              case Sound::Bump:
+                station_view->Audio().PlayOneShot("player/bump.ogg", 0.88f);
+                break;
+              case Sound::Wall:
+                station_view->Audio().PlayOneShot("player/wall.ogg", 0.81f);
+                break;
+              case Sound::None:
+                break;
+            }
             for (unsigned i = 0; i < next.size(); ++i) {
               const auto before = players[i];
               const auto position = next[i];
