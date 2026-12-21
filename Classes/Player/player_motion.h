@@ -82,10 +82,19 @@ inline PlayerPosition MoveOnMap(const KitchenMap& map, PlayerPosition from,
   return to;
 }
 
-// Upright portraits need more clearance vertically. Both dimensions stay
-// below one tile so adjacent lanes remain usable. Map feet are independent.
-constexpr float kChefGapX = 26.f;
+// Combined upright capsule for the two coats. Ignore transparent margins,
+// badges and arrows. Adjacent tile centers (40 points) still clear each other.
+constexpr float kChefGapX = 21.f;
 constexpr float kChefGapY = 39.f;
+constexpr float kStraight = kChefGapY - kChefGapX;
+
+inline float ChefCapOffset(float dy) {
+  return std::max(0.f, std::abs(dy) - kStraight);
+}
+
+inline float ChefArc(float offset) {
+  return std::sqrt(std::max(0.f, kChefGapX * kChefGapX - offset * offset));
+}
 
 // Limit only inward motion along the contact normal. Never push a stationary
 // player or move a chef backwards if an existing save starts too close.
@@ -120,13 +129,16 @@ inline std::array<PlayerPosition, 2> MovePairStep(
                              float(map.Height() * kTileSize - kFootRadius)});
     next[i].x = SweepAxis(map, true, from[i].x, next[i].x, from[i].y);
   }
-  if (std::abs(from[0].y - from[1].y) < kChefGapY)
-    LimitApproach(from[0].x, from[1].x, kChefGapX, next[0].x, next[1].x);
+  const float cap = ChefCapOffset(from[0].y - from[1].y);
+  if (cap < kChefGapX)
+    LimitApproach(from[0].x, from[1].x, ChefArc(cap), next[0].x, next[1].x);
   for (unsigned i = 0; i < next.size(); ++i) {
     next[i].y = SweepAxis(map, false, from[i].y, next[i].y, next[i].x);
   }
-  if (std::abs(next[0].x - next[1].x) < kChefGapX)
-    LimitApproach(from[0].y, from[1].y, kChefGapY, next[0].y, next[1].y);
+  const float dx = std::abs(next[0].x - next[1].x);
+  if (dx < kChefGapX)
+    LimitApproach(from[0].y, from[1].y, kStraight + ChefArc(dx),
+                  next[0].y, next[1].y);
   return next;
 }
 

@@ -117,20 +117,31 @@ int main() {
   const std::array<Direction, 2> inward{{{1, 0}, {-1, 0}}};
   auto pair = MovePair(*floor, initial, inward, 2);
   const auto near = [](float a, float b) { return std::abs(a - b) < .001f; };
-  assert(near(pair[0].x, 107) && near(pair[1].x, 133));
+  assert(near(pair[0].x, 109.5f) && near(pair[1].x, 130.5f));
   for (int i = 0; i < 120; ++i)
     pair = MovePair(*floor, pair, inward, 1.0f / 60);
   pair = MovePair(*floor, pair, {{{1, 0}, {0, 0}}}, 1);
-  assert(near(pair[0].x, 107) && near(pair[1].x, 133));
+  assert(near(pair[0].x, 109.5f) && near(pair[1].x, 130.5f));
   pair = MovePair(*floor, pair, {{{1, 0}, {1, 0}}}, 0.5f);
-  assert(near(pair[0].x, 147) && near(pair[1].x, 173));
+  assert(near(pair[0].x, 149.5f) && near(pair[1].x, 170.5f));
   pair = MovePair(*floor, {{{100, 180}, {100, 60}}},
                   {{{0, -1}, {0, 1}}}, 2);
   assert(near(pair[0].y, 139.5f) && near(pair[1].y, 100.5f));
   pair = MovePair(*floor, {{{60, 100}, {180, 139}}}, inward, 1);
   assert(near(pair[0].x, 140) && near(pair[1].x, 100));
   pair = MovePair(*floor, {{{60, 100}, {180, 138}}}, inward, 1);
-  assert(near(pair[1].x - pair[0].x, kChefGapX));
+  assert(near(pair[1].x - pair[0].x, std::sqrt(41.f)));
+
+  // Screenshot regression: the lower chef can close the diagonal gap.
+  const std::array<Direction, 2> left{{{0, 0}, {-1, 0}}};
+  pair = MovePair(*floor, {{{80, 126}, {106, 100}}}, left, .05f);
+  assert(near(pair[1].x, 102));
+  pair = MovePair(*floor, pair, left, .2f);
+  assert(near(pair[1].x, 80 + std::sqrt(377.f)));
+  pair = MovePair(*floor, pair, left, .5f);
+  assert(near(pair[1].x, 80 + std::sqrt(377.f)));
+  pair = MovePair(*floor, pair, {{{0, 0}, {1, 0}}}, .1f);
+  assert(pair[1].x > 106);
 
   // Cross in all four directions with either chef leading, including a stall.
   for (int fps : {1, 30, 60, 120}) {
@@ -145,11 +156,13 @@ int main() {
           pair[second] = {120.f, 120.f - 60 * vertical};
           for (int i = 0; i < fps; ++i) {
             pair = MovePair(*floor, pair, moves, 1.f / fps);
-            assert(std::abs(pair[0].x - pair[1].x) >= kChefGapX - .001f ||
-                   std::abs(pair[0].y - pair[1].y) >= kChefGapY - .001f);
+            const float offset = std::abs(pair[0].y - pair[1].y);
+            assert(std::hypot(pair[0].x - pair[1].x,
+                              std::max(0.f, offset - 18.f)) >= 20.999f);
           }
           assert(near(pair[second].x, 120) && near(pair[first].y, 120));
-          assert(near(pair[first].x, 120.f - horizontal * kChefGapX));
+          assert((120.f - pair[first].x) * horizontal > 0);
+          assert((120.f - pair[second].y) * vertical > 0);
           moves[first].x *= -1;
           const auto escape = MovePair(*floor, pair, moves, .1f);
           assert((pair[first].x - escape[first].x) * horizontal > 0);
@@ -166,13 +179,13 @@ int main() {
   assert(lane);
   pair = MovePair(*lane, {{{100, 170}, {122, 187}}},
                   {{{1, 0}, {0, 0}}}, .5f);
-  assert(near(pair[0].x, 100) && pair[1].x == 122 && pair[1].y == 187);
+  assert(near(pair[0].x, 101) && pair[1].x == 122 && pair[1].y == 187);
   pair = MovePair(*lane, {{{100, 170}, {122, 210}}},
                   {{{1, 0}, {0, 0}}}, .5f);
   assert(near(pair[0].x, 140) && pair[1].x == 122);
   pair = MovePair(*floor, {{{80, 170}, {122, 182}}},
                   {{{1, 0}, {0, 0}}}, .5f);
-  assert(near(pair[0].x, 96) && pair[1].x == 122);
+  assert(near(pair[0].x, 101) && pair[1].x == 122);
   pair = MovePair(*floor, pair, {{{-1, 0}, {0, 0}}}, .25f);
   assert(pair[0].x < 92 && pair[1].x == 122);
 }

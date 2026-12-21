@@ -10,7 +10,7 @@ int main() {
   {
     MovementCues cues;
     using Sound = MovementCues::Sound;
-    std::array<PlayerPosition, 2> pos{{{10, 20}, {100, 20}}};
+    std::array<PlayerPosition, 2> pos{{{10, 20}, {95, 20}}};
     const std::array<Direction, 2> inward{{{1, 0}, {-1, 0}}};
     assert(cues.Advance(pos, pos, inward, 0) == Sound::None);
     auto next = pos;
@@ -28,6 +28,15 @@ int main() {
     assert(cues.Advance(pos, pos, inward, .3f) == Sound::Wall);
     assert(cues.Advance(pos, pos, inward, .3f) == Sound::None);
     assert(cues.Advance(pos, next, inward, .2f) == Sound::Bump);
+    cues = MovementCues{};
+    pos = {{{80, 126}, {106, 100}}};
+    next = {{{80, 126}, {102, 100}}};
+    const std::array<Direction, 2> left{{{0, 0}, {-1, 0}}};
+    assert(cues.Advance(pos, next, left, .05f) == Sound::None);
+    pos = next;
+    next[1].x = 80.f + std::sqrt(377.f);
+    assert(cues.Advance(pos, next, left, .05f) == Sound::Bump);
+    assert(cues.Advance(next, next, left, .05f) == Sound::None);
   }
   auto map = KitchenMap::Create(3, 3, {0, 0, 0, 0, 7, 0, 0, 0, 0},
                                 {{{0, 1}, {2, 1}}});
