@@ -16,18 +16,19 @@ struct PlayerPosition {
   float y;
 };
 
+constexpr float kWalkSpeed = 80.f;
+
 // Advances one player inside the review area's center-coordinate bounds.
 // Direction comes from DualInput (each component is -1, 0, or 1).
 inline PlayerPosition AdvancePlayer(PlayerPosition position,
                                     Direction direction, float seconds,
                                     PlayerPosition minimum,
                                     PlayerPosition maximum) {
-  constexpr float kSpeed = 80.0f;
   if (!(seconds > 0) || !std::isfinite(seconds)) return position;
   const float length =
       std::sqrt(direction.x * direction.x + direction.y * direction.y);
   if (length == 0) return position;
-  const float step = kSpeed * seconds / length;
+  const float step = kWalkSpeed * seconds / length;
   return {
       std::max(minimum.x, std::min(maximum.x, position.x + direction.x * step)),
       std::max(minimum.y,
@@ -81,21 +82,20 @@ inline PlayerPosition MoveOnMap(const KitchenMap& map, PlayerPosition from,
   return to;
 }
 
-// Resolve both players from the same snapshot. Only inward movement is
-// limited, so a stationary chef cannot be pushed and either chef can retreat.
-constexpr float kBodyDiameter = 16.0f;
+// Upright portraits need more clearance vertically. Both dimensions stay
+// below one tile so adjacent lanes remain usable. Map feet are independent.
+constexpr float kChefGapX = 26.f;
+constexpr float kChefGapY = 39.f;
 
-inline void LimitApproach(float a, float b, float across, float& next_a,
+// Limit only inward motion along the contact normal. Never push a stationary
+// player or move a chef backwards if an existing save starts too close.
+inline void LimitApproach(float a, float b, float gap, float& next_a,
                           float& next_b) {
-  // Only the bodies collide. Hats, direction arrows and wall clearance
-  // do not affect passing. Project the contact circle onto the swept axis.
-  if (std::abs(across) >= kBodyDiameter) return;
   if (a > b) {
-    LimitApproach(b, a, across, next_b, next_a);
+    LimitApproach(b, a, gap, next_b, next_a);
     return;
   }
-  const float spacing = std::min(
-      b - a, std::sqrt(kBodyDiameter * kBodyDiameter - across * across));
+  const float spacing = std::min(b - a, gap);
   if (next_b - next_a >= spacing) return;
   if (next_a <= a) {
     next_b = next_a + spacing;
@@ -109,7 +109,7 @@ inline void LimitApproach(float a, float b, float across, float& next_a,
 }
 
 // Match the map sweep order so a long frame cannot swap the two players.
-inline std::array<PlayerPosition, 2> MovePair(
+inline std::array<PlayerPosition, 2> MovePairStep(
     const KitchenMap& map, const std::array<PlayerPosition, 2>& from,
     const std::array<Direction, 2>& directions, float seconds) {
   auto next = from;
@@ -120,13 +120,29 @@ inline std::array<PlayerPosition, 2> MovePair(
                              float(map.Height() * kTileSize - kFootRadius)});
     next[i].x = SweepAxis(map, true, from[i].x, next[i].x, from[i].y);
   }
-  LimitApproach(from[0].x, from[1].x, from[0].y - from[1].y,
-                next[0].x, next[1].x);
+  if (std::abs(from[0].y - from[1].y) < kChefGapY)
+    LimitApproach(from[0].x, from[1].x, kChefGapX, next[0].x, next[1].x);
   for (unsigned i = 0; i < next.size(); ++i) {
     next[i].y = SweepAxis(map, false, from[i].y, next[i].y, next[i].x);
   }
-  LimitApproach(from[0].y, from[1].y, next[0].x - next[1].x,
-                next[0].y, next[1].y);
+  if (std::abs(next[0].x - next[1].x) < kChefGapX)
+    LimitApproach(from[0].y, from[1].y, kChefGapY, next[0].y, next[1].y);
+  return next;
+}
+
+// A long frame must not let perpendicular paths cross between axis sweeps.
+// Subdivide only slow frames. Bound work by the longest map traversal.
+inline std::array<PlayerPosition, 2> MovePair(
+    const KitchenMap& map, const std::array<PlayerPosition, 2>& from,
+    const std::array<Direction, 2>& directions, float seconds) {
+  if (!(seconds > 0) || !std::isfinite(seconds)) return from;
+  constexpr float kStepSeconds = kChefGapX / (4.f * kWalkSpeed);
+  const float limit = 2.f * (map.Width() + map.Height()) * kTileSize / kWalkSpeed;
+  seconds = std::min(seconds, limit);
+  const int count = static_cast<int>(std::ceil(seconds / kStepSeconds));
+  auto next = from;
+  for (int i = 0; i < count; ++i)
+    next = MovePairStep(map, next, directions, seconds / count);
   return next;
 }
 

@@ -10,7 +10,7 @@ int main() {
   {
     MovementCues cues;
     using Sound = MovementCues::Sound;
-    std::array<PlayerPosition, 2> pos{{{10, 20}, {90, 20}}};
+    std::array<PlayerPosition, 2> pos{{{10, 20}, {100, 20}}};
     const std::array<Direction, 2> inward{{{1, 0}, {-1, 0}}};
     assert(cues.Advance(pos, pos, inward, 0) == Sound::None);
     auto next = pos;

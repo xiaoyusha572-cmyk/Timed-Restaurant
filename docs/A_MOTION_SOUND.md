@@ -3,7 +3,7 @@
 根据团队《限时餐厅-动画与音效讨论包》网页样例 01–03 的时长、频率和衰减，用固定种子 202612 合成短音，未引用外部录音。AI 辅助整理样例参数、生成资源、编写触发逻辑及回归断言。原始对话为“参考我之前发你的素材包，对于我负责的板块加上合适的声音效果”。
 
 - Resources/player 下 step、bump、wall 各有 OGG 及 Windows 联调版使用的 .ogg.mp3 副本。编码工具 imageio-ffmpeg 仅装在仓库外，无新增游戏依赖。
-- Classes/Player/movement_cues.h 用固定长度数组保存两位玩家步距与碰撞状态，每帧时间和空间均为 O(1)。InputProbe.cpp 的对局对象按值持有它，重开复位。只读移动前后坐标，复用 player_motion.h 的身体直径。无继承，无额外音频引擎。保持 B 的工位、C 的订单声音不变。
+- Classes/Player/movement_cues.h 用固定长度数组保存两位玩家步距与碰撞状态，每帧时间和空间均为 O(1)。InputProbe.cpp 的对局对象按值持有它，重开复位。只读移动前后坐标，复用 player_motion.h 的横纵间距。无继承，无额外音频引擎。保持 B 的工位、C 的订单声音不变。
 - 走出 16 点首次触发，此后每 25.6 点触发，双人共享 0.16 秒间隔。同帧优先处理相碰，其次受阻、脚步。碰撞音按距离和输入方向推断，斜向贴墙同时遇人时优先相碰。长帧不补播。共用 M 开关。
 - tests/chef_pose_test.cpp 增加同步脚步、零时间、相碰后保持和松键、离开再碰、持续受阻断言。
 - 本地 A 与 2ab21df 独立联调副本均执行 git diff --check、tools/check_a.sh（联调副本从其根目录调用同一测试清单），各 10 组通过。工作区 zsh work/ab-build.command 和 zsh work/b9-build.command 均完成 Mac Debug 构建。六份资源解码及联调包文件比对通过，联调窗口显示中央岛台开场。未确认实际扬声器听感、Windows 构建与实机、两图混音。
@@ -20,3 +20,6 @@
 
 ## 烤炉和蒸锅分开拟音
 AI 辅助通过摩擦噪声、衰减共振和短接触脉冲合成 oven_slide 与 steamer_drop，分别模拟滑轨与湿蒸屉。InputProbe.cpp 仅在接受 StartedHeating 或 StartedSteaming 时播放对应声音，取回、失败与重试不触发。替换旧 place 音频，保留 B 的加工循环。重跑两份 Mac 构建与检查脚本，联调版四份新资源与源码目录逐字节一致。真实听感和 Windows 未验证。
+
+## 交叉移动回归
+根据双人立绘重叠截图，AI 辅助检查 player_motion.h 和 movement_cues.h，改为共用横向 26、纵向 39 的间距，声音按接触方向触发。player_motion_test.cpp 覆盖四向交叉、互换玩家、长帧、相邻通道和退让。chef_pose_test.cpp 调整相碰起点。工作区额外用固定种子 432 在两张地图各跑 10 万步，检查双人间距和脚印可行走性。Mac 双人交叉碰撞实机验收已通过，Windows 实机待复测。

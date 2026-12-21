@@ -26,10 +26,14 @@ class MovementCues {
     if (!(dt > 0) || !std::isfinite(dt)) return Sound::None;
     const float x = after[1].x - after[0].x;
     const float y = after[1].y - after[0].y;
-    constexpr float kContact = kBodyDiameter + 0.01f;
-    const bool touching = x * x + y * y <= kContact * kContact;
-    const bool approaching = (input[0].x - input[1].x) * x +
-                             (input[0].y - input[1].y) * y > 0;
+    constexpr float kTolerance = 0.01f;
+    const bool touching = std::abs(x) <= kChefGapX + kTolerance &&
+                          std::abs(y) <= kChefGapY + kTolerance;
+    const bool approaching =
+        (std::abs(x) >= kChefGapX - kTolerance &&
+         (input[0].x - input[1].x) * x > 0) ||
+        (std::abs(y) >= kChefGapY - kTolerance &&
+         (input[0].y - input[1].y) * y > 0);
     const bool bump = touching && approaching && !bumped_;
     bumped_ = touching && (bumped_ || bump);
 
