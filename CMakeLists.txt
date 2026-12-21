@@ -153,6 +153,9 @@ target_sources(${APP_NAME} PRIVATE
     Classes/FoodStation/food_station.h
 )
 target_link_libraries(${APP_NAME} cocos2d)
+if(WIN32)
+    target_link_libraries(${APP_NAME} imm32)
+endif()
 if(MSVC)
     target_compile_options(${APP_NAME} PRIVATE /utf-8)
 endif()

@@ -25,6 +25,7 @@
 #include "main.h"
 #include "AppDelegate.h"
 #include "cocos2d.h"
+#include <imm.h>
 
 USING_NS_CC;
 
@@ -35,6 +36,10 @@ int WINAPI _tWinMain(HINSTANCE hInstance,
 {
     UNREFERENCED_PARAMETER(hPrevInstance);
     UNREFERENCED_PARAMETER(lpCmdLine);
+
+    // 菜单、编辑器和关卡共用游戏线程的键盘输入。目前没有文本输入框。
+    // 创建窗口前关闭该线程的输入法组合，让中文输入法下的按键直接交给游戏。
+    ImmDisableIME(0);
 
     // create the application instance
     AppDelegate app;
