@@ -12,11 +12,8 @@ const Color3B cocoa(91, 48, 39), brown(73, 39, 26), cream(255, 244, 219);
 const Color3B red(174, 51, 39), blue(47, 93, 153), green(30, 105, 79);
 const Color3B orange(179, 82, 12), peach(246, 209, 163);
 constexpr float kFeedbackSeconds = 2.f;
-constexpr char kVolume[] = "kitchen.order.volume";
-std::string StarGoals() {
-  return "1 星  " + std::to_string(kStarScores[0]) + " 分      2 星  " +
-         std::to_string(kStarScores[1]) + " 分      3 星  " + std::to_string(kStarScores[2]) + " 分";
-}
+const char* const starNames[] = {"", "一星", "二星", "三星"};
+const Color3B biscuit(255, 229, 186);
 
 // 选关读分和结算存分共用同一个关卡编号。
 std::string BestKey(const ReviewLevel& level) {
@@ -41,19 +38,70 @@ void Box(Node* parent, float x, float y, float w, float h, const Color3B& color,
     for (float cy : {y + r, y + h - r}) pen->drawSolidCircle({cx, cy}, r, 0, 12, ink);
 }
 
-Node* Sheet(Node* root, float w, float h, const std::string& title) {
+Node* Sheet(Node* root, float w, float h, const std::string& title, float titleSize = 29) {
   auto* veil = LayerColor::create(Color4B(44, 21, 18, 187), 960, 720);
   root->addChild(veil, 30);
   veil->setVisible(false);
   const float x = 480 - w / 2, y = 360 - h / 2;
   Box(veil, x - 3, y - 8, w + 6, h + 11, cocoa, 21);
   Box(veil, x, y, w, h, cream, 19);
-  Text(veil, title, 29, 480, y + h - 42, cocoa);
+  if (!title.empty()) Text(veil, title, titleSize, 480, y + h - 42, cocoa);
   return veil;
 }
 
-// Small plated illustrations stay legible at either three or four tickets.
+void StarRow(Node* parent, float y, int earned) {
+  for (int i = 1; i <= 3; ++i) {
+    const float x = 480 + (i - 2) * 168.f;
+    const Color3B ink = earned == 0 || i <= earned ? cocoa : Color3B(138, 105, 87);
+    Text(parent, std::string(starNames[i]) + "  " + std::to_string(kStarScores[i-1]) + " 分",
+         17, x + 12, y, ink);
+    auto* star = DrawNode::create();
+    parent->addChild(star, 1);
+    star->setPosition(x - 55, y);
+    const Color4F fill(i <= earned ? kGold : Color3B(188, 112, 44));
+    for (int n = 0; n < 5; ++n) {
+      const float a = n * 1.256637f;
+      star->drawTriangle({11 * std::sin(a), 11 * std::cos(a)},
+                         {4.6f * std::sin(a-.63f), 4.6f * std::cos(a-.63f)},
+                         {4.6f * std::sin(a+.63f), 4.6f * std::cos(a+.63f)}, fill);
+    }
+    star->drawSolidCircle({0,0}, 4.5f, 0, 12, fill);
+  }
+}
+
+void Controls(Node* page, float y) {
+  const float columns[] = {315, 480, 645};
+  const char* rows[][3] = {{"角色", "移动方式", "交互方式"},
+                           {"P1", "W A S D", "E"}, {"P2", "方向键", "/"}};
+  for (int row = 0; row < 3; ++row) {
+    for (int col = 0; col < 3; ++col)
+      Text(page, rows[row][col], row ? 18.f : 16.f, columns[col], y - 30.f * row,
+           row && !col ? (row == 1 ? red : blue) : brown);
+  }
+  Panel(page, 244, y - 16, 472, 1, {210, 168, 124});
+}
+
+// 订单和菜谱取同一格成品图。还没定稿的双蒸菜先用原来的示意图。
 void Dish(Node* parent, const Recipe& recipe, float x, float y, float scale) {
+  const int tile = recipe.id == "honey-ribs" ? 0 : recipe.id == "garlic-eggplant" ? 1 :
+                   recipe.id == "steamed-kabocha" ? 2 : -1;
+  Sprite* image = nullptr;
+  if (tile >= 0) {
+    auto* texture = Director::getInstance()->getTextureCache()->addImage("food_art/plated.png");
+    if (texture) {
+      const float unit = texture->getContentSize().width / 768.f;
+      image = Sprite::createWithTexture(texture,
+          Rect((256 * tile + 5) * unit, 41 * unit, 246 * unit, 195 * unit));
+    }
+  } else if (recipe.id == "century-cucumber") {
+    image = Sprite::create("OrderCues/century-cucumber.png");
+  }
+  if (image) {
+    image->setPosition(x, y);
+    image->setScale(72.f * scale / image->getContentSize().width);
+    parent->addChild(image, 1);
+    return;
+  }
   auto* d = DrawNode::create();
   parent->addChild(d, 1);
   d->setPosition(x, y);
@@ -140,8 +188,6 @@ void DrawLevelRecord(Node* card, const ReviewLevel& level, Color3B accent) {
 RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
     : bestKey_(BestKey(level)), trial_(trial),
       taught_(trial) {
-  volume_ = UserDefault::getInstance()->getIntegerForKey(kVolume, 80);
-  volume_ = std::max(0, std::min(100, volume_));
   root_ = Node::create();
   scene->addChild(root_, 15);
   Panel(root_, 0, 668, 960, 52, cocoa);
@@ -150,11 +196,30 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
   rail_ = Node::create();
   root_->addChild(rail_, 2);
   Text(root_, LevelTitle(level), 21, 23, 694, cream, 0);
-  timer_ = Text(root_, " ", 27, 205, 694, kGold);
-  combo_ = Text(root_, " ", 17, 465, 694, cream);
-  bookButton_ = Button(root_, "菜谱 F1", 755, 695, 119, cream, [this] { ShowBook(true); });
-  pauseButton_ = Button(root_, "暂停 P", 887, 695, 108, kGold, [this] { HandleKey(Key::KEY_P); });
-  for (auto* b : {bookButton_, pauseButton_}) b->setScale(.86f);
+  timer_ = Text(root_, " ", 26, 176, 694, kGold);
+  combo_ = Text(root_, " ", 16, 391, 694, cream);
+  bookButton_ = Button(root_, "菜谱 F1", 604, 695, 114, cream, [this] { HandleKey(Key::KEY_F1); });
+  guideButton_ = Button(root_, "指南 F2", 703, 695, 114, kMint, [this] { HandleKey(Key::KEY_F2); });
+  pauseButton_ = Button(root_, "暂停 P", 797, 695, 102, kGold, [this] { HandleKey(Key::KEY_P); });
+  for (auto* b : {bookButton_, guideButton_, pauseButton_}) b->setScale(.76f);
+
+  // 三个按键的点击范围和图标同宽。打开指南也能直接试音量。
+  auto soundKey = [this](float x, float y, float w, float h, std::function<void()> action) {
+    auto* key = MenuItem::create([action](Ref*) { action(); });
+    key->setContentSize({w, h});
+    Box(key, 0, 0, w, h, cream, 5);
+    auto* menu = Menu::createWithItem(key);
+    menu->setPosition(x, y);
+    root_->addChild(menu, 32);
+    return key;
+  };
+  volumeIcon_ = Node::create();
+  soundKey(872, 694, 40, 40, [this] { ToggleMute(); })->addChild(volumeIcon_, 1);
+  for (int dir : {1, -1}) {
+    auto* key = soundKey(919, 694.f + 11*dir, 40, 18, [this, dir] { SetVolume(volume_ + 20*dir); });
+    Panel(key, 14, 8, 12, 2, cocoa);
+    if (dir > 0) Panel(key, 19, 3, 2, 12, cocoa);
+  }
   Panel(root_, 0, 0, 960, 84, cream);
   Panel(root_, 0, 82, 960, 3, peach);
   for (int i = 0; i < 2; ++i) {
@@ -180,45 +245,70 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
   feedbackBox_ = Node::create();
   root_->addChild(feedbackBox_, 8);
   feedbackBox_->setVisible(false);
-  Box(feedbackBox_, 248, 672, 439, 44, kGold, 12);
-  Box(feedbackBox_, 251, 675, 433, 38, cream, 10);
-  feedback_ = Text(feedbackBox_, " ", 21, 468, 694, green);
+  Box(feedbackBox_, 226, 674, 330, 40, kGold, 10);
+  Box(feedbackBox_, 228, 676, 326, 36, cream, 9);
+  feedback_ = Text(feedbackBox_, " ", 16, 391, 694, green);
+  burnHint_ = Node::create();
+  root_->addChild(burnHint_, 7);
+  Box(burnHint_, 344, 504, 272, 32, cocoa);
+  Text(burnHint_, "哎呀，烤焦了，太可惜啦！", 16, 480, 520, kGold);
+  burnHint_->setVisible(false);
   reward_ = Node::create();
   root_->addChild(reward_, 9);
   reward_->setPosition(480, 360);
   reward_->setVisible(false);
-  Box(reward_, -142, -35, 284, 66, cocoa, 22);
-  Box(reward_, -140, -29, 280, 58, kGold, 20);
-  Box(reward_, -135, -24, 270, 48, cocoa, 16);
-  rewardText_ = Text(reward_, " ", 30, 4, 1, kMint);
-  tutorial_ = Sheet(root_, 650, 392, "开张啦！");
-  Text(tutorial_, "目标任务：150 秒内合作得到 75 分，成功出餐才计分。", 20, 480, 451, brown);
-  Box(tutorial_, 241, 397, 478, 37, {255, 229, 186});
-  Text(tutorial_, StarGoals(), 17, 480, 416, cocoa);
-  Text(tutorial_, "请按照页面上方的制作流程来制作每一道菜，", 19, 480, 371, brown);
-  Text(tutorial_, "完成后将餐盘送至出餐口出餐，即可获得相应的分数。", 19, 480, 342, brown);
-  Text(tutorial_, "移动：P1  WASD      P2  方向键", 17, 480, 300, cocoa);
-  Text(tutorial_, "交互：P1  E      P2  /          菜谱：F1", 17, 480, 268, cocoa);
-  Button(tutorial_, "跳过  Esc", 355, 215, 180, peach, [this] { HandleKey(Key::KEY_ESCAPE); });
-  Button(tutorial_, "开始营业  Enter", 585, 215, 210, kGold, [this] { HandleKey(Key::KEY_ENTER); });
+  shortNotice_ = Node::create();
+  longNotice_ = Node::create();
+  for (auto* frame : {shortNotice_, longNotice_}) {
+    const float half = frame == shortNotice_ ? 37.f : 49.f;
+    reward_->addChild(frame);
+    Box(frame, -167, -half-4, 334, half*2+6, cocoa, 19);
+    Box(frame, -165, -half, 330, half*2, kGold, 17);
+    Box(frame, -162, -half+3, 324, half*2-6, cocoa, 15);
+  }
+  rewardText_ = Text(reward_, " ", 24, 0, 12, kMint);
+  rewardLine_ = Text(reward_, " ", 16, 0, -14, cream);
+  rewardExtra_ = Text(reward_, " ", 15, 0, -27, kGold);
+  starPopup_ = Node::create();
+  root_->addChild(starPopup_, 10);
+  starPopup_->setPosition(480, 451);
+  starPopup_->setVisible(false);
+  Box(starPopup_, -143, -34, 286, 68, cocoa, 18);
+  Box(starPopup_, -140, -30, 280, 62, kGold, 16);
+  starTitle_ = Text(starPopup_, " ", 22, 0, 13, brown);
+  starNote_ = Text(starPopup_, " ", 16, 0, -13, cocoa);
+  tutorial_ = Sheet(root_, 650, 458, "开张啦！", 35);
+  Text(tutorial_, "准备好展示你的厨艺了吗？", 18, 480, 505, green);
+  Text(tutorial_, "按上方制作流程做菜，完成后将餐盘送到出餐口。", 18, 480, 468, brown);
+  Text(tutorial_, "出餐越多，得分越高哦～！达标即可点亮相应的星星", 17, 466, 439, brown);
+  Text(tutorial_, "★", 21, 681, 439, orange);
+  Box(tutorial_, 220, 378, 520, 42, biscuit);
+  StarRow(tutorial_, 399, 0);
+  Controls(tutorial_, 350);
+  Text(tutorial_, "每局 150 秒      F1 菜谱      F2 指南      M 开关声音", 15, 480, 247, cocoa);
+  Button(tutorial_, "跳过  Esc", 355, 187, 180, peach, [this] { HandleKey(Key::KEY_ESCAPE); });
+  Button(tutorial_, "开始营业  Enter", 585, 187, 210, kGold, [this] { HandleKey(Key::KEY_ENTER); });
 
-  pause_ = Sheet(root_, 620, 474, "已暂停");
-  Text(pause_, "订单、加工、移炉和连单计时都已暂停", 19, 480, 498, green);
-  Text(pause_, "P1   WASD + E      P2   方向键 + /", 17, 480, 464, brown);
-  Text(pause_, "← → 调节音量     M 静音 / 恢复     F11 全屏", 16, 480, 436, brown);
-  Box(pause_, 240, 347, 480, 66, {255, 229, 186});
-  volumeText_ = Text(pause_, " ", 17, 262, 380, brown, 0);
-  SetVolume(volume_);
-  Button(pause_, "－", 465, 381, 55, cream, [this] { SetVolume(volume_ - 20); });
-  Button(pause_, "＋", 532, 381, 55, cream, [this] { SetVolume(volume_ + 20); });
-  Button(pause_, "静音 / 恢复", 634, 381, 122, kMint, [this] {
-    ToggleMute();
-  });
-  Text(pause_, "星级目标    " + StarGoals(), 16, 480, 168, cocoa);
-  Button(pause_, "继续游戏  P", 363, 305, 210, kGold, [this] { HandleKey(Key::KEY_P); });
-  Button(pause_, "菜谱速查  F1", 597, 305, 210, kMint, [this] { ShowBook(true); });
+  guide_ = Sheet(root_, 652, 526, "后厨指南");
+  Box(guide_, 190, 405, 580, 145, biscuit);
+  Text(guide_, "营业规则", 19, 480, 529, cocoa);
+  Text(guide_, "150 秒内按上方订单做菜，装盘后送到出餐口才计分。", 16, 480, 497, brown);
+  Text(guide_, "20 秒内连续出餐，第二单加 5 分，第三单起每单加 10 分。", 16, 480, 470, brown);
+  StarRow(guide_, 432, 0);
+  Box(guide_, 190, 271, 580, 122, {230, 241, 211});
+  Controls(guide_, 370);
+  Text(guide_, "F1 菜谱     P 暂停 / 继续     R 重新开始游戏     F11 全屏", 15, 480, 287, brown);
+  Box(guide_, 190, 179, 580, 77, {255, 222, 207});
+  Text(guide_, "点右上角喇叭或按 M 开关声音，点 ＋ / － 每次调 20%。", 16, 480, 230, brown);
+  Text(guide_, "暂停时也可按左右方向键调音量。", 15, 480, 203, brown);
+  Button(guide_, "返回  F2 / Esc", 480, 134, 200, kGold, [this] { ShowPage(guide_, false); });
+  DrawVolume();
 
-  book_ = Sheet(root_, 804, 632, "今日菜谱");
+  pause_ = Sheet(root_, 540, 228, "已暂停");
+  Button(pause_, "继续游戏  P", 363, 367, 210, kGold, [this] { HandleKey(Key::KEY_P); });
+  Button(pause_, "菜谱速查  F1", 597, 367, 210, kMint, [this] { ShowPage(book_, true); });
+
+  book_ = Sheet(root_, 804, 610, "今日菜谱");
   float y = 566;
   for (const auto& recipe : Recipes()) {
     Box(book_, 106, y - 37, 748, 73, {255, 232, 193});
@@ -234,20 +324,25 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
     Text(book_, available ? PlatingHint(recipe) : "本图无法制作", 16, 726, y, available ? green : red);
     y -= 80;
   }
-  Text(book_, "双蒸菜共用一口锅，分两轮各蒸 4 秒。每份食材按箭头顺序加工。", 17, 480, 177, cocoa);
+  Text(book_, "请按食材顺序加工", 17, 480, 177, cocoa);
   Text(book_, "每份装盘 4 分，出餐 2 分。20 秒内连单，第二单加 5 分，第三单起每单加 10 分。", 16, 480, 147, brown);
-  Button(book_, "返回  F1 / Esc", 480, 93, 224, kGold, [this] { ShowBook(false); });
+  Button(book_, "返回  F1 / Esc", 480, 93, 224, kGold, [this] { ShowPage(book_, false); });
 
-  result_ = Sheet(root_, 624, 420, "本局结算");
-  outcome_ = Text(result_, " ", 27, 480, 451, red);
+  result_ = Sheet(root_, 650, 466, "");
+  resultTitle_ = Text(result_, " ", 30, 480, 548, cocoa);
+  resultStars_ = Node::create();
+  result_->addChild(resultStars_, 2);
+  resultNote_ = Text(result_, " ", 17, 480, 455, green);
+  outcome_ = Text(result_, " ", 23, 480, 411, red);
   const Color3B colors[] = {red, blue, cocoa, green};
   for (int i = 0; i < 4; ++i)
-    breakdown_[i] = Text(result_, " ", 20, 270 + 140.f * i, 387, colors[i]);
-  stats_ = Text(result_, " ", 18, 480, 339, green);
-  record_ = Text(result_, " ", 17, 480, 295, brown);
+    breakdown_[i] = Text(result_, " ", 20, 270 + 140.f * i, 369, colors[i]);
+  stats_ = Text(result_, " ", 17, 480, 325, green);
+  record_ = Text(result_, " ", 17, 480, 282, brown);
   for (Node* sheet : {pause_, result_}) {
-    Button(sheet, "重新开始游戏  R", 363, 234, 210, peach, [this] { HandleKey(Key::KEY_R); });
-    Button(sheet, trial ? "返回编辑  Esc" : "返回选关  Esc", 597, 234, 210, kMint,
+    const float row = sheet == pause_ ? 300.f : 200.f;
+    Button(sheet, "重新开始游戏  R", 363, row, 210, peach, [this] { HandleKey(Key::KEY_R); });
+    Button(sheet, trial ? "返回编辑  Esc" : "返回选关  Esc", 597, row, 210, kMint,
            [this] { HandleKey(Key::KEY_ESCAPE); });
   }
 }
@@ -263,11 +358,11 @@ void RoundHud::Bind(std::function<void()> toggle, std::function<void()> restart,
   }
 }
 
-void RoundHud::ShowBook(bool visible) {
-  if (!taught_ || finished_ || visible == book_->isVisible()) return;
-  if (visible) resumeAfterBook_ = !paused_;
-  book_->setVisible(visible);
-  if (resumeAfterBook_) toggle_();
+void RoundHud::ShowPage(Node* page, bool visible) {
+  if (!taught_ || finished_ || visible == page->isVisible()) return;
+  if (visible) resumeAfterPage_ = !paused_;
+  page->setVisible(visible);
+  if (resumeAfterPage_) toggle_();
   pause_->setVisible(paused_ && !visible);
   Play(visible ? "book" : "back");
 }
@@ -281,13 +376,18 @@ bool RoundHud::HandleKey(Key key) {
     if (key == Key::KEY_ENTER || key == Key::KEY_ESCAPE || key == Key::KEY_P) {
       taught_ = true;
       tutorial_->setVisible(false);
+      if (volume_ > 0) {
+        Play("open");
+        openingLeft_ = 2.f;
+      }
       toggle_();
     }
     return true;
   }
-  if (book_->isVisible()) {
-    if (key == Key::KEY_F1 || key == Key::KEY_ESCAPE || key == Key::KEY_P)
-      ShowBook(false);
+  if (book_->isVisible() || guide_->isVisible()) {
+    const bool guide = guide_->isVisible();
+    if (key == Key::KEY_ESCAPE || key == Key::KEY_P || key == (guide ? Key::KEY_F2 : Key::KEY_F1))
+      ShowPage(guide ? guide_ : book_, false);
     return true;
   }
   if (key == Key::KEY_ESCAPE) { StopCues(); leave_(); }
@@ -302,7 +402,8 @@ bool RoundHud::HandleKey(Key key) {
       toggle_();
     }
   }
-  else if (key == Key::KEY_F1) ShowBook(true);
+  else if (key == Key::KEY_F1) ShowPage(book_, true);
+  else if (key == Key::KEY_F2) ShowPage(guide_, true);
   else if (key == Key::KEY_P && !finished_) {
     toggle_();
     Play(paused_ ? "pause" : "resume");
@@ -314,11 +415,12 @@ bool RoundHud::HandleKey(Key key) {
 void RoundHud::Play(const std::string& cue) {
   auto channel = OrderSounds::Order;
   if (cue == "serve" || cue == "reject") channel = OrderSounds::Service;
-  if (cue == "bonus") channel = OrderSounds::Reward;
+  if (cue == "bonus" || cue == "first_star" || cue == "star") channel = OrderSounds::Reward;
   sounds_.Play(cue, volume_, channel);
 }
 
 void RoundHud::StopCues() {
+  openingLeft_ = 0;
   bonusDelay_ = 0;
   sounds_.Stop();
 }
@@ -328,6 +430,31 @@ void RoundHud::BindVolume(std::function<void(int)> apply) {
   applyVolume_(volume_);
 }
 
+void RoundHud::DrawVolume() {
+  volumeIcon_->removeAllChildren();
+  auto* pen = DrawNode::create();
+  volumeIcon_->addChild(pen);
+  const Color4F ink = Color4F::BLACK;
+  pen->drawSolidRect({5,15}, {12,25}, ink);
+  Vec2 speaker[] = {{11,15},{20,8},{20,32},{11,25}};
+  pen->drawSolidPoly(speaker, 4, ink);
+  for (float radius : {8.f, 13.f, 18.f}) {
+    auto point = [radius](int k) {
+      return Vec2(17 + radius * std::cos(k*.16f), 20 + radius * std::sin(k*.16f));
+    };
+    for (int k = -4; k < 4; ++k)
+      pen->drawSegment(point(k), point(k + 1), 1.25f, ink);
+  }
+  if (!volume_) {
+    pen->drawSegment({8,7}, {33,33}, 3.2f, Color4F(cream));
+    pen->drawSegment({8,7}, {33,33}, 1.7f, ink);
+  } else {
+    for (int i = 0; i < 5; ++i) {
+      pen->drawSolidRect({6.f+6*i, 3}, {10.f+6*i, 5}, Color4F(i*20 < volume_ ? green : peach));
+    }
+  }
+}
+
 void RoundHud::ToggleMute() {
   const int previous = UserDefault::getInstance()->getIntegerForKey("kitchen.order.previous", 80);
   SetVolume(volume_ ? 0 : (previous > 0 ? previous : 80));
@@ -335,16 +462,22 @@ void RoundHud::ToggleMute() {
 
 void RoundHud::SetVolume(int value) {
   value = std::max(0, std::min(100, value));
-  volumeText_->setString(value ? "游戏音量   " + std::to_string(value) + "%" : "游戏音量   已静音");
   if (volume_ == value) return;
   StopCues();
-  auto* prefs = UserDefault::getInstance();
-  if (!value) prefs->setIntegerForKey("kitchen.order.previous", volume_);
+  // 新开一局先静音，只记住点喇叭时要恢复到哪一档。
+  if (value) {
+    auto* prefs = UserDefault::getInstance();
+    prefs->setIntegerForKey("kitchen.order.previous", value);
+    prefs->flush();
+  }
   volume_ = value;
+  DrawVolume();
   if (applyVolume_) applyVolume_(volume_);
-  prefs->setIntegerForKey(kVolume, volume_);
-  prefs->flush();
   Play("volume");
+}
+
+void RoundHud::StoveBurned(bool burned) {
+  burnHint_->setVisible(burned && !finished_);
 }
 
 void RoundHud::Interaction(unsigned player, const std::string& message,
@@ -360,7 +493,7 @@ void RoundHud::Interaction(unsigned player, const std::string& message,
       lastReject_ = timeLeft_;
       Play("reject");
       for (auto& t : tickets_) {
-        if (t.retiredAt >= 0 || t.node->getNumberOfRunningActions()) continue;
+        if (t.shown != OrderStatus::Active || t.node->getNumberOfRunningActions()) continue;
         t.node->runAction(Sequence::create(MoveBy::create(.06f, {-4, 0}),
             MoveBy::create(.10f, {8, 0}), MoveBy::create(.06f, {-4, 0}), nullptr));
       }
@@ -394,8 +527,15 @@ void RoundHud::Reset() {
   lastReject_ = 0;
   rewardLeft_ = 0;
   reward_->setVisible(false);
-  pending_.clear();
-  feedbackLeft_ = 0;
+  feedbackState_ = TicketFeedback{};
+  starsToShow_.clear();
+  starLeft_ = 0;
+  starPopup_->setVisible(false);
+  resultDelay_ = 0;
+  resultStars_->stopAllActions();
+  resultStars_->removeAllChildren();
+  burnHint_->setVisible(false);
+  SetVolume(0);
   feedbackBox_->setVisible(false);
   combo_->setVisible(true);
   tickets_.clear();
@@ -456,7 +596,7 @@ RoundHud::Ticket RoundHud::CreateTicket(const HudOrder& order, float width) {
   clock->drawCircle({0,0}, 6, 0, 16, false, Color4F(red));
   clock->drawSegment({0,4}, {0,0}, 1, Color4F(red));
   clock->drawSegment({0,0}, {3,-2}, 1, Color4F(red));
-  return {order.id, card, seconds, fill, clock, warning, glow, -1};
+  return {order.id, card, seconds, fill, clock, warning, glow, OrderStatus::Active};
 }
 
 void RoundHud::MarkClosed(const Ticket& ticket, bool served) {
@@ -487,23 +627,61 @@ void RoundHud::MarkClosed(const Ticket& ticket, bool served) {
   }
 }
 
+void RoundHud::ShowNotice(const std::string& title, const std::string& line,
+                          const std::string& extra, bool success) {
+  const bool threeLines = !extra.empty();
+  shortNotice_->setVisible(!threeLines);
+  longNotice_->setVisible(threeLines);
+  rewardText_->setColor(success ? kMint : kGold);
+  rewardText_->setPositionY(threeLines ? 24.f : 12.f);
+  rewardLine_->setPositionY(threeLines ? -4.f : -14.f);
+  Fit(rewardText_, title, 304);
+  Fit(rewardLine_, line, 304);
+  rewardExtra_->setVisible(threeLines);
+  if (threeLines) Fit(rewardExtra_, extra, 304);
+  reward_->stopAllActions();
+  reward_->setScale(.8f);
+  reward_->setVisible(true);
+  reward_->runAction(EaseBackOut::create(ScaleTo::create(.18f, 1.f)));
+  rewardLeft_ = threeLines ? 2.f : 1.8f;
+}
+
+void RoundHud::NextStar() {
+  if (starsToShow_.empty()) return;
+  const int star = starsToShow_.front();
+  starsToShow_.pop_front();
+  starLeft_ = 1.6f;
+  const char* praise[] = {"", "开了个好头！", "配合越来越默契啦！", "你们是黄金搭档！"};
+  Fit(starTitle_, std::string("解锁") + starNames[star] + "！", 254);
+  Fit(starNote_, praise[star], 254);
+  starPopup_->stopAllActions();
+  starPopup_->setScale(.8f);
+  starPopup_->setVisible(true);
+  starPopup_->runAction(EaseBackOut::create(ScaleTo::create(.18f, 1.f)));
+  if (star == 1) Play("first_star");
+}
+
 void RoundHud::TickFeedback(float seconds) {
   if (paused_) return;
+  if (finished_) {
+    if (resultDelay_ > 0 && (resultDelay_ -= seconds) <= 0) {
+      resultStars_->setVisible(true);
+      resultStars_->setScale(.72f);
+      resultStars_->runAction(EaseBackOut::create(ScaleTo::create(.22f, 1.f)));
+      Play("star");
+    }
+    return;
+  }
+  // 等开张铃落下再报第一批订单，避免两个声音挤在一起。
+  if (openingLeft_ > 0 && (openingLeft_ -= seconds) <= 0) Play("new");
   if (bonusDelay_ > 0 && (bonusDelay_ -= seconds) <= 0) Play("bonus");
   for (unsigned i = 0; i < 2; ++i) {
     if (messageLeft_[i] > 0 && (messageLeft_[i] -= seconds) <= 0)
       message_[i]->setString(" ");
   }
   if (rewardLeft_ > 0 && (rewardLeft_ -= seconds) <= 0) reward_->setVisible(false);
-  if (feedbackLeft_ > 0 && (feedbackLeft_ -= seconds) > 0) return;
-  feedbackBox_->setVisible(!pending_.empty());
-  combo_->setVisible(pending_.empty());
-  if (pending_.empty()) return;
-  Fit(feedback_, pending_.front().first, 415);
-  feedback_->setColor(pending_.front().second);
-  if (pending_.front().second == red) feedback_->setScale(.78f);
-  pending_.pop_front();
-  feedbackLeft_ = kFeedbackSeconds;
+  if (starLeft_ > 0 && (starLeft_ -= seconds) <= 0) starPopup_->setVisible(false);
+  if (rewardLeft_ <= 0 && starLeft_ <= 0) NextStar();
 }
 
 void RoundHud::Refresh(const HudSnapshot& hud) {
@@ -512,10 +690,12 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
   paused_ = hud.status == RoundStatus::Paused;
   timeLeft_ = hud.remainingSeconds;
   if (taught_) {
-    if (const auto* cue = alerts_.Update(hud)) Play(cue);
+    if (const auto* cue = alerts_.Update(hud)) {
+      if (openingLeft_ <= 0) Play(cue);
+    }
   }
-  pause_->setVisible(taught_ && paused_ && !book_->isVisible());
-  for (auto* button : {pauseButton_, bookButton_})
+  pause_->setVisible(taught_ && paused_ && !book_->isVisible() && !guide_->isVisible());
+  for (auto* button : {pauseButton_, bookButton_, guideButton_})
     button->setEnabled(hud.status == RoundStatus::Running);
   const int sec = static_cast<int>(std::ceil(hud.remainingSeconds));
   if (sec != lastSecond_) {
@@ -531,83 +711,91 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
   Fit(combo_, hud.streak ? "连单 × " + std::to_string(hud.streak) + "    " +
       std::to_string(static_cast<int>(std::ceil(hud.streakSeconds))) +
       " 秒内再交一单  +" + (hud.streak == 1 ? "5" : "10") :
-      "20 秒内连续出餐，第二单 +5", 360);
-  Fit(team_, "团队  " + std::to_string(hud.score) + " / " + std::to_string(hud.targetScore), 284);
+      "20 秒内连续出餐，第二单 +5", 316);
+  const int stars = RoundStars(static_cast<int>(hud.score));
+  const std::string progress = stars == 3 ? "  三星" : " / " + std::to_string(kStarScores[stars]);
+  Fit(team_, "团队  " + std::to_string(hud.score) + progress, 284);
   Fit(bonus_, "累计连单奖 " + std::to_string(hud.bonusTotal) + " 分", 280);
   for (int i = 0; i < 2; ++i)
     Fit(score_[i], std::to_string(hud.playerPoints[i]) + " 分", 105);
-  if (hud.score > lastScore_) {
-    const auto& delivery = hud.lastDelivery;
-    // 每次出餐都在中间提示，连单时把额外奖励放在第二行。
-    if (delivery.status == DeliveryStatus::Served) {
-      std::string message = "出餐成功  +" + std::to_string(delivery.points) + " 分";
-      if (delivery.bonus > 0) {
-        message += "\n连单 ×" + std::to_string(hud.streak) + "  额外 +" +
-                   std::to_string(delivery.bonus) + " 分";
-      }
-      rewardText_->setAlignment(TextHAlignment::CENTER);
-      rewardText_->setString(message);
-      const auto size = rewardText_->getContentSize();
-      rewardText_->setScale(std::min(1.f, std::min(254.f / size.width, 46.f / size.height)));
-      reward_->stopAllActions();
-      reward_->setScale(.75f);
-      reward_->setVisible(true);
-      reward_->runAction(EaseBackOut::create(ScaleTo::create(.18f, 1.f)));
-      rewardLeft_ = kFeedbackSeconds;
-    }
+  feedbackState_.Update(hud);
+  const auto& delivery = hud.lastDelivery;
+  if (feedbackState_.served && delivery.status == DeliveryStatus::Served &&
+      delivery.orderId > 0 && delivery.orderId <= hud.orders.size()) {
+    // 一盘菜可能连跳两档，先报出餐，再逐个亮星。
+    for (int i = RoundStars(static_cast<int>(lastScore_)) + 1; i <= stars; ++i)
+      starsToShow_.push_back(i);
+    const auto& recipe = hud.orders[delivery.orderId - 1].recipe;
+    std::string extra;
+    if (delivery.bonus > 0)
+      extra = "上菜真利落！" + std::to_string(hud.streak) + " 连单，额外 +" +
+              std::to_string(delivery.bonus) + " 分";
+    ShowNotice("成功出单  +" + std::to_string(delivery.points) + " 分",
+               ServingLine(feedbackState_.delivered, recipe.id), extra, true);
     for (int i = 0; i < 2; ++i)
       if (delivery.playerPoints[i])
-        Pop(rail_, "+" + std::to_string(delivery.playerPoints[i]), i ? 777.f : 144.f, 60, green);
+        Pop(rail_, "+" + std::to_string(delivery.playerPoints[i]), i ? 805.f : 168.f, 60, green);
     Pop(rail_, "+" + std::to_string(hud.score-lastScore_), 604, 52, red);
     lastScore_ = hud.score;
   }
   if (hud.status == RoundStatus::Finished) {
-    Finish(hud);
+    feedbackBox_->setVisible(false);
+    combo_->setVisible(false);
+    rail_->setVisible(false);
+    // 压哨得分也要把刚解锁的星级看完，局内计时和操作已经停止。
+    if (starLeft_ <= 0 && starsToShow_.empty()) Finish(hud);
     return;
   }
+  if (feedbackState_.missed && !feedbackState_.served) {
+    rewardLeft_ = 0;
+    reward_->setVisible(false);
+  }
+  if (starLeft_ <= 0 && starsToShow_.empty()) {
+    if (feedbackState_.severalMissed)
+      ShowNotice("有几单超时啦", "咱们加快点速度吧！");
+    else if (feedbackState_.backlog && rewardLeft_ <= 0)
+      ShowNotice("订单多起来啦", "先做快到时的那一单吧！");
+  }
 
-  // 先给在做的订单留位置。新单补进来时，旧卡不能把四张卡挤成五张。
   auto ticketFor = [&](OrderId id) {
     return std::find_if(tickets_.begin(), tickets_.end(),
         [id](const Ticket& t) { return t.id == id; });
   };
-  unsigned visible = static_cast<unsigned>(std::count_if(hud.orders.begin(), hud.orders.end(),
-      [](const HudOrder& order) { return order.status == OrderStatus::Active; }));
+  unsigned visible = static_cast<unsigned>(feedbackState_.notices.size());
   for (const auto& order : hud.orders) {
-    if (order.status == OrderStatus::Active) continue;
-    auto found = ticketFor(order.id);
-    if (found == tickets_.end()) continue;
-    const bool served = order.status == OrderStatus::Served;
-    if (found->retiredAt < 0) {
-      found->retiredAt = timeLeft_;
-      MarkClosed(*found, served);
-      if (served) {
-        pending_.emplace_back("成功出餐  " + order.recipe.name + "  " +
-                              std::to_string(order.recipe.points) + " 分", green);
-      } else {
-        pending_.emplace_back("已超时  " + order.recipe.name, red);
-      }
-    }
-    if (visible < kMaxOrders && found->retiredAt - timeLeft_ < (served ? .4 : kFeedbackSeconds)) {
+    if (order.status == OrderStatus::Active) {
       ++visible;
       continue;
     }
-    found->node->removeFromParent();
-    tickets_.erase(found);
+    auto found = ticketFor(order.id);
+    if (found == tickets_.end()) continue;
+    if (!feedbackState_.Shows(order.id)) {
+      found->node->removeFromParent();
+      tickets_.erase(found);
+    }
+  }
+  const auto& notices = feedbackState_.notices;
+  feedbackBox_->setVisible(!notices.empty());
+  combo_->setVisible(notices.empty());
+  if (!notices.empty()) {
+    const auto& order = hud.orders[notices.front().id - 1];
+    const bool served = order.status == OrderStatus::Served;
+    const auto name = notices.size() > 1 ? std::to_string(notices.size()) + " 份订单" : order.recipe.name;
+    Fit(feedback_, name + (served ? "  已出餐" : "  已超时"), 304);
+    feedback_->setColor(served ? green : red);
   }
   const float pitch = 936.f / std::max(3u, visible);
   const float width = std::max(224.f, pitch - 10);
   unsigned pos = 0;
   for (const auto& order : hud.orders) {
     auto found = ticketFor(order.id);
-    if (order.status != OrderStatus::Active && found == tickets_.end()) continue;
+    if (order.status != OrderStatus::Active && !feedbackState_.Shows(order.id)) continue;
     const Vec2 dest(17 + pitch * pos++, 560);
-    if (found != tickets_.end() && found->node->getContentSize().width != width) {
+    // 同一位置换单或重新加载时，不能把上一张卡的印章留下。
+    if (found != tickets_.end() && (found->node->getContentSize().width != width ||
+        (found->shown != OrderStatus::Active && found->shown != order.status))) {
       found->node->removeFromParent();
-      const double retiredAt = found->retiredAt;
       *found = CreateTicket(order, width);
-      found->retiredAt = retiredAt;
-      if (retiredAt >= 0) MarkClosed(*found, order.status == OrderStatus::Served);
       found->node->setPosition(dest);
     }
     if (found == tickets_.end()) {
@@ -619,7 +807,11 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
     ticket.node->setScaleX((pitch - 10) / width);
     if (ticket.node->getPosition() != dest && !ticket.node->getNumberOfRunningActions())
       ticket.node->runAction(MoveTo::create(.2f, dest));
-    if (ticket.retiredAt >= 0) continue;
+    if (order.status != OrderStatus::Active) {
+      if (ticket.shown != order.status) MarkClosed(ticket, order.status == OrderStatus::Served);
+      ticket.shown = order.status;
+      continue;
+    }
     const double left = TicketSeconds(order, hud);
     const float ratio = static_cast<float>(left / order.timeLimit);
     const Color3B tint = ratio <= .1f ? red : ratio <= .3f ? orange : green;
@@ -635,6 +827,7 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
 
 void RoundHud::Finish(const HudSnapshot& hud) {
   finished_ = true;
+  burnHint_->setVisible(false);
   reward_->setVisible(false);
   StopCues();
   Play("close");
@@ -647,12 +840,23 @@ void RoundHud::Finish(const HudSnapshot& hud) {
     if (order.status == OrderStatus::Expired) ++expired;
   }
   const int stars = RoundStars(total);
-  std::string goal = hud.targetReached ? std::to_string(stars) + " 星达标" :
-      "还差 " + std::to_string(hud.targetScore - total) + " 分达标";
-  if (hud.targetReached && stars < 3)
-    goal += " · 距下一星差 " + std::to_string(kStarScores[stars] - total) + " 分";
-  outcome_->setColor(hud.targetReached ? green : red);
-  Fit(outcome_, "团队 " + std::to_string(total) + " 分    " + goal, 570);
+  const char* notes[] = {
+      "下次一起点亮第一颗星吧！",
+      "今天顺利开张，客人吃得很开心！",
+      "上菜又快又稳，店里好热闹，今天收成不错呀！",
+      "好评满堂，座无虚席！今天真是盈利满满！"};
+  Fit(resultTitle_, stars ? "收获" + std::string(starNames[stars]) + "！" : "今天打烊啦！", 540);
+  Fit(resultNote_, notes[stars], 570);
+  resultStars_->setPosition(480, 501);
+  resultStars_->setVisible(stars == 0);
+  for (int i = 0; i < 3; ++i)
+    Text(resultStars_, i < stars ? "★" : "☆", 38, (i-1)*54.f, 0, i < stars ? orange : cocoa);
+  // 打烊铃结束后整排一起亮，只响一次。
+  resultDelay_ = stars ? 2.f : 0;
+  const auto next = stars < 3 ? "    距" + std::string(starNames[stars+1]) + "还差 " +
+      std::to_string(kStarScores[stars] - total) + " 分" : "";
+  outcome_->setColor(stars ? green : cocoa);
+  Fit(outcome_, "团队  " + std::to_string(total) + " 分" + next, 570);
   Fit(breakdown_[0], "P1 贡献 " + std::to_string(hud.playerPoints[0]), 132);
   Fit(breakdown_[1], "P2 贡献 " + std::to_string(hud.playerPoints[1]), 132);
   Fit(breakdown_[2], "连单奖 " + std::to_string(hud.bonusTotal), 132);

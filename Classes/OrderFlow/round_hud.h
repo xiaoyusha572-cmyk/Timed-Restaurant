@@ -24,6 +24,7 @@ class RoundHud {
   void Interaction(unsigned player, const std::string& message,
                    const DeliveryResult& result, cocos2d::Vec2 exit);
   void Hand(unsigned i, const std::string& held);
+  void StoveBurned(bool burned);
 
  private:
   struct Ticket {
@@ -34,11 +35,15 @@ class RoundHud {
     cocos2d::DrawNode* clock;
     cocos2d::Node* warning;
     cocos2d::Node* glow;
-    double retiredAt;
+    OrderStatus shown;
   };
   Ticket CreateTicket(const HudOrder& order, float width);
   void MarkClosed(const Ticket& ticket, bool served);
-  void ShowBook(bool visible);
+  void ShowPage(cocos2d::Node* page, bool visible);
+  void ShowNotice(const std::string& title, const std::string& line,
+                  const std::string& extra = "", bool success = false);
+  void NextStar();
+  void DrawVolume();
   void Play(const std::string& cue);
   void StopCues();
   void SetVolume(int value);
@@ -47,25 +52,32 @@ class RoundHud {
   void Finish(const HudSnapshot& hud);
 
   cocos2d::Node *root_, *feedbackBox_, *rail_, *pause_, *book_, *tutorial_, *result_;
-  cocos2d::MenuItem *pauseButton_, *bookButton_;
+  cocos2d::Node *guide_, *volumeIcon_, *resultStars_, *burnHint_;
+  cocos2d::MenuItem *pauseButton_, *bookButton_, *guideButton_;
+  cocos2d::Label *resultTitle_, *resultNote_;
   cocos2d::Label *timer_, *combo_, *team_, *bonus_, *feedback_, *outcome_, *stats_, *record_;
   cocos2d::Node* reward_;
-  cocos2d::Label* rewardText_;
+  cocos2d::Label *rewardText_, *rewardLine_, *rewardExtra_;
+  cocos2d::Node *shortNotice_, *longNotice_;
   float rewardLeft_ = 0;
   cocos2d::Label* breakdown_[4];
-  std::deque<std::pair<std::string, cocos2d::Color3B>> pending_;
-  float feedbackLeft_ = 0;
+  TicketFeedback feedbackState_;
+  std::deque<int> starsToShow_;
+  cocos2d::Node* starPopup_;
+  cocos2d::Label *starTitle_, *starNote_;
+  float starLeft_ = 0;
+  float resultDelay_ = 0;
   float messageLeft_[2]{};
   cocos2d::Label *score_[2], *hand_[2], *message_[2], *keys_[2];
   std::function<void()> toggle_, restart_, leave_;
   std::string bestKey_;
   std::vector<Ticket> tickets_;
-  bool trial_, taught_, paused_ = false, finished_ = false, resumeAfterBook_ = false;
-  cocos2d::Label* volumeText_;
+  bool trial_, taught_, paused_ = false, finished_ = false, resumeAfterPage_ = false;
   OrderSounds sounds_;
+  float openingLeft_ = 0;
   float bonusDelay_ = 0;
   std::function<void(int)> applyVolume_;
-  int volume_ = 80;
+  int volume_ = 0;
   double timeLeft_ = 0, lastReject_ = 0;
   OrderAlerts alerts_;
   int lastSecond_ = -1;

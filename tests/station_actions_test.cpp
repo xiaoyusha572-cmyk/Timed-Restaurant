@@ -41,7 +41,7 @@ int main() {
            event.status == InteractionStatus::StationOccupied);
     assert(hands.HeldItem(two) == egg && hands.HeldItem(one) == kEmptyHand);
     assert(use(two, '8') == "已丢弃手里的物品");
-    assert(use(two, '6') == "切好了，可以取走");
+    assert(use(two, '6') == "好刀工！");
     assert(event.station == 6 && event.accepted && event.status == InteractionStatus::Chopped);
     assert(use(two, '6') == "已取走");
     assert(hands.HeldItem(two) == cucumber);
@@ -54,7 +54,7 @@ int main() {
     // Leave P2's plate on 9 while P1 prepares a separate plate on 12.
     assert(use(one, '5') == "已取走");
     assert(use(one, '6') == "已放好，再按一次切配");
-    assert(use(one, '6') == "切好了，可以取走");
+    assert(use(one, '6') == "好刀工！");
     assert(use(one, '6') == "已取走");
     assert(use(one, 'P') == "已装盘" && event.station == 12);
     assert(ActionHint(stations, 12, 0) == "取盘 · 缺黄瓜 → 切");
@@ -98,7 +98,7 @@ int main() {
     assert(use(one, '9') == "已放回餐盘");
     assert(use(one, '5') == "已取走");
     assert(use(one, '6') == "已放好，再按一次切配");
-    assert(use(one, '6') == "切好了，可以取走");
+    assert(use(one, '6') == "好刀工！");
     assert(use(one, '6') == "已取走");
     assert(use(one, '9') == "已装盘");
     assert(ActionHint(stations, 9, 0) == "取盘 · 皮蛋拌黄瓜");
@@ -127,7 +127,7 @@ int main() {
     assert(use(one, '5') == "已取走");
     assert(use(one, 'P') == "工位已占用");
     assert(use(one, '6') == "已放好，再按一次切配");
-    assert(use(one, '6') == "切好了，可以取走");
+    assert(use(one, '6') == "好刀工！");
     assert(use(one, '6') == "已取走");
     assert(use(one, 'P') == "工位已占用");
     assert(use(one, '4') == "这件物品不能在这里加工");

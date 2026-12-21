@@ -75,6 +75,75 @@ void CheckOrderAlerts() {
   Check(flow.Restart() && sound() == "new", "Restart clears all previous cues");
 }
 
+void CheckDeliveryBoundary() {
+  Plate ribs{{Ingredient::Ribs, IngredientState::Prepared, {Step::Heat}}};
+  ribs.front().contributions.processing.push_back({Step::Heat, 0});
+  ribs.front().contributions.platedBy = 0;
+  OrderFlow flow;
+  Check(flow.Start({10, 20, {{"honey-ribs", 1}}}), "Deadline test");
+  flow.Advance(1 - 1e-10);
+  Check(flow.SubmitPlate(ribs).status == DeliveryStatus::Served, "Still valid before zero");
+  flow.Advance(.01);
+  Check(flow.GetHud().orders.front().status == OrderStatus::Served &&
+        flow.GetHud().score == 20, "Served ticket cannot expire");
+  for (int rate : {1, 10, 30, 60, 120}) {
+    flow.Restart();
+    for (int frame = 0; frame < rate; ++frame) flow.Advance(1.0 / rate);
+    bool consumed = false;
+    Check(flow.SubmitPlate(ribs, [&] { return consumed = true; }).status ==
+          DeliveryStatus::OrderExpired && !consumed && flow.GetHud().score == 0,
+          "No score or consumption at the deadline");
+  }
+  Check(flow.Start({10, 20, {{"honey-ribs", 1}}, {{1, {"honey-ribs", 2}}}}), "Reorder");
+  TicketFeedback feedback;
+  feedback.Update(flow.GetHud());
+  flow.Advance(1);
+  feedback.Update(flow.GetHud());
+  Check(feedback.notices.empty() && feedback.missed, "New ticket never wears old expiry");
+  Check(flow.SubmitPlate(ribs).orderId == 2, "Only the new order can receive the plate");
+  feedback.Update(flow.GetHud());
+  Check(feedback.Shows(2) && !feedback.Shows(1) && !feedback.missed,
+        "Delivery replaces previous expiry");
+}
+
+void CheckTicketFeedback() {
+  for (unsigned i = 1; i <= 4; ++i) {
+    const std::string line = ServingLine(i, "honey-ribs");
+    Check(!line.empty() && line == ServingLine(i+4, "honey-ribs"), "Four serving lines repeat");
+    for (unsigned j = 1; j < i; ++j)
+      Check(line != ServingLine(j, "honey-ribs"), "Each serving line differs");
+  }
+  Check(std::string(ServingLine(2, "century-cucumber")).find("趁热") == std::string::npos,
+        "Cold dish never receives the hot dish line");
+  OrderFlow flow;
+  TicketFeedback view;
+  flow.Start({50, 75, {{"honey-ribs", 20}, {"steamed-kabocha", 20},
+                        {"garlic-eggplant", 22}, {"century-cucumber", 30}}});
+  view.Update(flow.GetHud());
+  Check(!view.backlog, "No early backlog reminder");
+  flow.Advance(5);
+  view.Update(flow.GetHud());
+  Check(view.backlog, "Full rail with urgent dish");
+  view.Update(flow.GetHud());
+  Check(!view.backlog, "One reminder per backlog");
+  flow.Advance(15);
+  view.Update(flow.GetHud());
+  Check(view.severalMissed && view.Shows(1) && view.Shows(2), "Merged ticket expiry");
+  flow.Pause();
+  flow.Advance(5);
+  view.Update(flow.GetHud());
+  Check(!view.severalMissed && view.Shows(1), "Pause freezes badges without repeated warnings");
+  flow.Resume();
+  flow.Advance(2);
+  view.Update(flow.GetHud());
+  Check(view.Shows(3) && !view.Shows(1) && !view.Shows(2), "Old cards and text retire together");
+  flow.AddOrder({"steamed-kabocha", 20});
+  flow.AddOrder({"honey-ribs", 20});
+  flow.AddOrder({"eggplant-ribs", 20});
+  view.Update(flow.GetHud());
+  Check(view.notices.empty(), "Active tickets displace both badge and headline");
+}
+
 void CheckStreaks() {
   OrderFlow flow;
   Plate meat{{Ingredient::Ribs, IngredientState::Prepared, {Step::Heat}}};
@@ -505,6 +574,8 @@ void CheckKitchenRound(const ReviewLevel& level, ScoringMode mode) {
 int main() {
   CheckScheduledOrders();
   CheckOrderAlerts();
+  CheckDeliveryBoundary();
+  CheckTicketFeedback();
   CheckStreaks();
   CheckOrders();
   CheckRecipes();

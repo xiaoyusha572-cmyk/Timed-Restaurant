@@ -145,7 +145,7 @@ cocos2d::Scene* CreateLevelMenu() {
     Text(card, LevelTitle(levels[i]), 23, 74, 378, accent, 0);
     Text(card, i ? "灯笼夜市 · 进阶" : "暖阳午市 · 入门", 16, 342, 378, accent);
     DrawLevelPreview(card, levels[i], {24, 166});
-    Text(card, "150 秒 · 目标 75 分 · 双装盘台 · 移动烤炉", 13, 24, 148, accent, 0);
+    Text(card, "150 秒 · 一星 75 分 · 双装盘台 · 移动烤炉", 13, 24, 148, accent, 0);
     DrawLevelRecord(card, levels[i], accent);
     Button(card, "开始游戏  " + std::to_string(i + 1), 137, 112, 226,
            kGold, [i, open]() { open(i, false); });

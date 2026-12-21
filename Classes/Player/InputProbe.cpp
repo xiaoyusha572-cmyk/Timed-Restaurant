@@ -31,6 +31,7 @@ using Key = cocos2d::EventKeyboard::KeyCode;
 struct SessionState {
   PlayerControls controls;
   MovementCues movement_cues;
+  unsigned next_step = 0;
   StoveCue cue;
   float light_time = 0;
   PlayerHands hands;
@@ -201,6 +202,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       DrawWindowLight(light, night, 0);
       session->controls.Reset(*map);
       session->movement_cues = MovementCues{};
+      session->next_step = 0;
       for (unsigned i = 0; i < session->chefs.size(); ++i) {
         const auto position = session->controls.positions()[i];
         const auto facing = session->controls.facing(i);
@@ -235,6 +237,9 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     auto* view = hud.get();
     refresh_round = [session, refresh_stations, view]() {
       refresh_stations();
+      StationSnapshot stove{};
+      view->StoveBurned(session->round.Stations().ReadStation(kStoveStation, stove) &&
+                        stove.processing == ProcessingStage::Burned);
       view->Refresh(session->round.GetHud());
       for (Player p : {Player::One, Player::Two}) {
         view->Hand(static_cast<unsigned>(p), HeldName(session->round.Stations(), session->hands.HeldItem(p)));
@@ -331,9 +336,13 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
             const auto& next = session->controls.positions();
             using Sound = MovementCues::Sound;
             switch (session->movement_cues.Advance(players, next, directions, dt)) {
-              case Sound::Step:
-                station_view->Audio().PlayOneShot("player/step.wav", 0.80f);
+              case Sound::Step: {
+                // 按实际走过的距离交替放四步，停下和顶墙时不放。
+                static const char* steps[] = {"player/step.wav", "player/step2.wav",
+                                              "player/step3.wav", "player/step4.wav"};
+                station_view->Audio().PlayOneShot(steps[session->next_step++ % 4], 0.80f);
                 break;
+              }
               case Sound::Bump:
                 station_view->Audio().PlayOneShot("player/bump.wav", 0.88f);
                 break;
@@ -369,7 +378,8 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
           }
           session->controls.SetPaused(session->round.Status() != RoundStatus::Running);
           refresh_round();
-          hud->TickFeedback(static_cast<float>(effective_seconds));
+          // 打烊后局内时间已停，结算页仍要亮星。
+          hud->TickFeedback(seconds);
         },
         "kitchen_round");
     refresh_round();

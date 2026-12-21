@@ -13,8 +13,17 @@ back.wav      close_001
 pause.wav     toggle_001
 resume.wav    toggle_002
 warning.wav   question_002（A2，订单临期）
-volume.wav    select_004（A3，调节游戏音量）
-close.wav     glass_004（B1，重叠四次并衰减，保留铃声尾音）
+volume.wav    click_001（调节游戏音量）
+first_star.wav  select_004（A3，每局首次到达一星）
+star.wav      glass_002（打烊铃后结算亮星）
 
-player 和 workstation 下的 WAV 由对应目录的项目音效转为单声道并调整响度。
+open.wav 和 close.wav 为本项目用多组衰减正弦波合成的铃声。开张用加快、尾音上扬的 L3 摇铃，打烊用 L2 三音下行。
+
+player/step.wav、step2.wav 至 step4.wav 为 J3 的四个单步。取自 RutgerMuller 的
+Footsteps in Factory Hall on Wood and Concrete（CC0），截取、滤波、加快并调低响度。
+原录音 https://freesound.org/people/RutgerMuller/sounds/155858/
+取样文件 ESC-50/audio/1-155858-A-25.wav，来源标注见 https://github.com/karolpiczak/ESC-50/blob/master/LICENSE
+
+player 其余 WAV 及 workstation 下的原有音效由项目同名音效转为单声道并调整响度。
 workstation/take.wav 与 put.wav 使用带通滤波的噪声和音量包络制作，分别用于拿起和放下。
+workstation/chop.wav 在原声基础上突出落刀声，控制峰值，均方根电平提高约 2.4 dB。

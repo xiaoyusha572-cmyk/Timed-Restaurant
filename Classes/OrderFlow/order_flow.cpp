@@ -167,6 +167,7 @@ bool OrderFlow::Start(const RoundConfig& config, ScoringMode mode) {
     orders_ = std::move(initialOrders);
     status_ = RoundStatus::Running;
     elapsedSeconds_ = 0.0;
+    clockError_ = 0.0;
     nextScheduledOrder_ = 0;
     score_ = 0;
     playerPoints_ = {};
@@ -213,7 +214,12 @@ double OrderFlow::Advance(double elapsedSeconds) {
     // 如果这一帧跨过结束时间，只计算到本局结束为止。
     const double appliedSeconds =
         std::min(elapsedSeconds, config_.timeLimit - elapsedSeconds_);
-    const double end = std::min(config_.timeLimit, elapsedSeconds_ + appliedSeconds);
+    // 留下逐帧累加时丢掉的小数，界面和出餐都认同一条截止线。
+    const double step = appliedSeconds - clockError_;
+    const double sum = elapsedSeconds_ + step;
+    clockError_ = (sum - elapsedSeconds_) - step;
+    const double end = appliedSeconds == config_.timeLimit - elapsedSeconds_
+        ? config_.timeLimit : std::min(config_.timeLimit, sum);
     // 跨过多个事件的长帧按时间顺序处理，空位出现时才启动延后的订单。
     while (elapsedSeconds_ < end) {
         double next = end;
@@ -223,7 +229,7 @@ double OrderFlow::Advance(double elapsedSeconds) {
         }
         for (const auto& order : orders_) {
             if (order.status == OrderStatus::Active)
-                next = std::min(next, elapsedSeconds_ + order.remainingSeconds);
+                next = std::min(next, order.expiresAt);
         }
         const double delta = next - elapsedSeconds_;
         elapsedSeconds_ = next;
@@ -231,9 +237,7 @@ double OrderFlow::Advance(double elapsedSeconds) {
         if (streakSeconds_ < 1e-9) ClearStreak();
         for (auto& order : orders_) {
             if (order.status != OrderStatus::Active) continue;
-            order.remainingSeconds -= delta;
-            if (order.remainingSeconds < 1e-9 || next + order.remainingSeconds == next) {
-                order.remainingSeconds = 0;
+            if (next >= order.expiresAt) {
                 order.status = OrderStatus::Expired;
                 ClearStreak();
             } else if (next == config_.timeLimit) {
@@ -279,7 +283,7 @@ OrderId OrderFlow::AddOrder(const OrderSeed& seed) {
         return 0;
     }
     const OrderId id = orders_.size() + 1;
-    orders_.push_back({id, recipe, seed.timeLimit, OrderStatus::Active, seed.timeLimit});
+    orders_.push_back({id, recipe, elapsedSeconds_ + seed.timeLimit, OrderStatus::Active, seed.timeLimit});
     return id;
 }
 
@@ -313,8 +317,8 @@ DeliveryResult OrderFlow::SubmitPlate(const Plate& plate, const std::function<bo
             expired = true;
         }
         // 同一道菜先交最早到期的单，时间相同就选先来的单。
-        if (order.status == OrderStatus::Active &&
-            (!matchingOrder || order.remainingSeconds < matchingOrder->remainingSeconds)) {
+        if (order.status == OrderStatus::Active && elapsedSeconds_ < order.expiresAt &&
+            (!matchingOrder || order.expiresAt < matchingOrder->expiresAt)) {
             matchingOrder = &order;
         }
     }
@@ -349,6 +353,7 @@ DeliveryResult OrderFlow::SubmitPlate(const Plate& plate, const std::function<bo
         return RecordDelivery(DeliveryStatus::PlateUnavailable);
     }
     matchingOrder->status = OrderStatus::Served;
+    matchingOrder->servedAt = elapsedSeconds_;
     int bonus = 0;
     if (scoringMode_ == ScoringMode::Streak) {
         // 两名玩家共用一次连单。第二份多 5 分，第三份起每份多 10 分。
@@ -374,7 +379,9 @@ HudSnapshot OrderFlow::GetHud() const {
                          streakSeconds_, bonusTotal_, playerPoints_};
     snapshot.orders.reserve(orders_.size());
     for (const auto& order : orders_) {
-        snapshot.orders.push_back({order.id, *order.recipe, order.remainingSeconds, order.status, order.timeLimit});
+        const double now = order.status == OrderStatus::Served ? order.servedAt : elapsedSeconds_;
+        const double left = std::max(0.0, order.expiresAt - now);
+        snapshot.orders.push_back({order.id, *order.recipe, left, order.status, order.timeLimit});
     }
     return snapshot;
 }

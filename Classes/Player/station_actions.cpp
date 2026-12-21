@@ -32,7 +32,7 @@ const char* StationFeedback(InteractionStatus status) {
     case InteractionStatus::PlacedForChopping:
       return "已放好，再按一次切配";
     case InteractionStatus::Chopped:
-      return "切好了，可以取走";
+      return "好刀工！";
     case InteractionStatus::StartedHeating:
       return "加热 3 秒熟，6 秒烧焦";
     case InteractionStatus::StillHeating:

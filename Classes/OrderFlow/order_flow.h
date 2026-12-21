@@ -169,9 +169,10 @@ private:
     struct Order {
         OrderId id;
         const Recipe* recipe;
-        double remainingSeconds;
+        double expiresAt;
         OrderStatus status;
         double timeLimit;
+        double servedAt = 0;
     };
 
     void OpenDueOrders();
@@ -183,6 +184,7 @@ private:
     RoundConfig config_{};
     RoundStatus status_ = RoundStatus::Ready;
     double elapsedSeconds_ = 0.0;
+    double clockError_ = 0.0;
     std::size_t nextScheduledOrder_ = 0;
     long long score_ = 0;
     std::vector<Order> orders_;
