@@ -81,6 +81,234 @@ void SetText(cocos2d::Label* label, const std::string& text) {
   if (label->getString() != text) label->setString(text);
 }
 
+void DisplayPlayers(SessionState& session, cocos2d::Label* label,
+                    bool show_motion) {
+  std::string text;
+  for (Player p : {Player::One, Player::Two}) {
+    auto i = static_cast<unsigned>(p);
+    auto d = session.controls.Movement(p);
+    if (show_motion) {
+      const int item = session.hands.HeldItem(p);
+      text += "P" + std::to_string(i + 1) + " 手持 " +
+              HeldName(session.round.Stations(), item) + "  " +
+              session.feedback[i] + "\n";
+      continue;
+    }
+    text += "P" + std::to_string(i + 1) + " (" + std::to_string(d.x) + "," +
+            std::to_string(d.y) + ") actions " +
+            std::to_string(session.presses[i]) + " last: " + session.last[i] +
+            "\n";
+  }
+  text += "P2: 方向键 + /";
+  if (show_motion) {
+    label->setString(text + "  |  P1: WASD + E");
+  } else {
+    label->setString(text + " | key " +
+                     std::to_string(session.last_key));
+  }
+}
+
+void RefreshProcessing(const FoodStations& food, cocos2d::Label* steam_status,
+                       cocos2d::Label* stove_status) {
+  StationSnapshot steam{};
+  if (food.ReadStation(kSteamerStation, steam)) {
+    if (steam.processing == ProcessingStage::Steaming) {
+      SetText(steam_status, "蒸制中 " +
+          std::to_string(static_cast<int>(steam.progress * 100.0)) + "%");
+    } else {
+      SetText(steam_status, steam.processing == ProcessingStage::Ready
+          ? "已蒸好，可以取出" : "蒸锅空闲");
+    }
+  }
+  StationSnapshot stove{};
+  if (!food.ReadStation(kStoveStation, stove)) return;
+  switch (stove.processing) {
+    case ProcessingStage::Heating:
+      SetText(stove_status, "炉子加热中 " +
+          std::to_string(static_cast<int>(stove.progress * 100.0)) + "%");
+      break;
+    case ProcessingStage::Ready:
+      SetText(stove_status, stove.burnWarning ? "即将烧焦，请取出"
+                                             : "炉子已熟，可以取出");
+      break;
+    case ProcessingStage::Burned: SetText(stove_status, "已烧焦，空手交互清理"); break;
+    default: SetText(stove_status, "炉子空闲"); break;
+  }
+}
+
+void UpdateStoveFeedback(SessionState& session, StationFeedbackView& view,
+                         double effective_seconds, bool moved,
+                         cocos2d::Node* warning, cocos2d::Node* blocked,
+                         cocos2d::Label* notice) {
+  auto& food = session.round.Stations();
+  bool move_warning = false;
+  bool stove_blocked = false;
+  StationSnapshot stove{};
+  if (food.ReadStation(kStoveStation, stove)) {
+    const auto state = session.cue.Advance(
+        effective_seconds, moved, stove.relocation);
+    const bool visible = state != StoveCue::State::Hidden;
+    move_warning = state == StoveCue::State::Soon;
+    warning->setVisible(move_warning);
+    stove_blocked = state == StoveCue::State::Blocked;
+    blocked->setVisible(stove_blocked);
+    if (move_warning) {
+      const float wave = std::sin(session.light_time * 6.f);
+      warning->setScale(0.97f + 0.03f * wave);
+    }
+    notice->setVisible(true);
+    if (!visible) SetText(notice, "五料试做   ·   暂不结算");
+    if (visible)
+      SetText(notice, state == StoveCue::State::Blocked
+                          ? "! 炉位受阻，等待让开" : "! 烤炉即将移位");
+  }
+  view.Audio().SetRoundStatus(session.round.Status());
+  view.Advance(effective_seconds, moved, move_warning);
+  if (session.movement_cues.EnteredBlockedStove(stove_blocked)) {
+    view.Audio().PlayOneShot("player/blocked.ogg", 0.67f);
+  }
+}
+
+void PlayMovementSound(KitchenAudio& audio, MovementCues::Sound sound) {
+  using Sound = MovementCues::Sound;
+  switch (sound) {
+    case Sound::Step:
+      audio.PlayOneShot("player/step.ogg", 0.80f);
+      break;
+    case Sound::Bump:
+      audio.PlayOneShot("player/bump.ogg", 0.88f);
+      break;
+    case Sound::Wall:
+      audio.PlayOneShot("player/wall.ogg", 0.81f);
+      break;
+    case Sound::None:
+      break;
+  }
+}
+
+void AdvancePlayers(SessionState& session, const KitchenMap& map, float dt,
+                    KitchenAudio& audio, cocos2d::Label* trace,
+                    const std::array<cocos2d::Label*, 2>& hints) {
+  // Copy the old positions before Advance mutates the controls.
+  const auto players = session.controls.positions();
+  const auto directions = session.controls.Advance(map, dt);
+  const auto& next = session.controls.positions();
+  PlayMovementSound(audio, session.movement_cues.Advance(
+                               players, next, directions, dt));
+  for (unsigned i = 0; i < next.size(); ++i) {
+    const auto before = players[i];
+    const auto position = next[i];
+    if (trace && i == 0) {
+      const auto move = directions[0];
+      const char* state = move.x >= 0 ? "无左移输入"
+                          : position.x < before.x ? "向左移动"
+                                                 : "左侧受阻";
+      SetText(trace, std::string(state) + "  x=" +
+                         std::to_string(std::lround(position.x)) +
+                         " y=" + std::to_string(std::lround(position.y)));
+    }
+    const auto facing = session.controls.facing(i);
+    const auto target = HighlightCell(map, position, facing);
+    const int id = map.StationAt(target);
+    const int hand = session.hands.HeldItem(static_cast<Player>(i));
+    const auto hint = ActionHint(session.round.Stations(), id, hand);
+    SetText(hints[i], hint.empty() ? "" :
+            (i == 0 ? "P1  " : "P2  ") + hint);
+    session.chefs[i]->Advance(before, position, directions[i],
+                                facing, target, dt);
+  }
+}
+
+void InstallInputListeners(cocos2d::Scene* scene, bool show_motion,
+                           const std::shared_ptr<SessionState>& session,
+                           const std::function<void(Key, bool)>& set) {
+#if CC_TARGET_PLATFORM == CC_PLATFORM_MAC
+  if (show_motion) {
+    InstallGameKeys(scene, set, [session]() { session->controls.Clear(); });
+  }
+#endif
+#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32 || CC_TARGET_PLATFORM == CC_PLATFORM_MAC
+  auto* lost = cocos2d::EventListenerCustom::create(
+      cocos2d::GLViewImpl::EVENT_WINDOW_UNFOCUSED,
+      [session](cocos2d::EventCustom*) { session->controls.Clear(); });
+  scene->getEventDispatcher()->addEventListenerWithSceneGraphPriority(lost, scene);
+#endif
+  auto keys = cocos2d::EventListenerKeyboard::create();
+  keys->onKeyPressed = [set](Key k, cocos2d::Event*) { set(k, true); };
+  keys->onKeyReleased = [set](Key k, cocos2d::Event*) { set(k, false); };
+  scene->getEventDispatcher()->addEventListenerWithSceneGraphPriority(keys,
+                                                                      scene);
+}
+
+std::function<void()> MakeRoundRefresh(
+    cocos2d::Scene* scene, bool trial, const std::shared_ptr<SessionState>& session,
+    const std::function<void()>& refresh_stations, cocos2d::LayerColor* panel) {
+  auto* header = screen::Text(scene, " ", 21, 898, 684, screen::kPaper, 1);
+  auto* left_orders = screen::Text(scene, " ", 17, 48, 659, screen::kPaper, 0);
+  auto* right_orders = screen::Text(scene, " ", 17, 340, 659, screen::kPaper, 0);
+  left_orders->setVisible(false);
+  right_orders->setVisible(false);
+  auto* stove_status = screen::Text(scene, " ", 16, 48, 100, screen::kGold, 0);
+  auto* steam_status = screen::Text(scene, " ", 16, 292, 100, screen::kGold, 0);
+  screen::Text(scene, trial ? "P  暂停或继续     R  重新开始游戏     Esc  返回编辑"
+                            : "P  暂停或继续     R  重新开始游戏     Esc  返回选关",
+               15, 912, 100, screen::kMint, 1);
+  auto* streak = screen::Text(scene, " ", 17, 450, 684, screen::kGold);
+  auto* served = screen::Text(scene, " ", 16, 900, 625, screen::kMint, 1);
+  served->setVisible(false);
+  streak->setVisible(false);
+  left_orders->setAnchorPoint({0, 1});
+  right_orders->setAnchorPoint({0, 1});
+  scene->addChild(panel, 30);
+  screen::Panel(panel, 205, 210, 550, 300, screen::kPaper);
+  auto* title = screen::Text(panel, " ", 34, 480, 449, screen::kInk);
+  auto* points = screen::Text(panel, " ", 21, 480, 391, screen::kInk);
+  auto* details = screen::Text(panel, " ", 17, 480, 345, screen::kInk);
+  return [session, header, left_orders, right_orders, stove_status, steam_status,
+          streak, served, panel, title, points, details, refresh_stations]() {
+    refresh_stations();
+    const auto hud = session->round.GetHud();
+    SetText(header, "剩余 " + SecondsText(hud.remainingSeconds) +
+                    "   得分 " + std::to_string(hud.score) + "/" +
+                    std::to_string(hud.targetScore));
+    SetText(streak, hud.streak == 0 ? "20 秒内连续出餐可获奖励" :
+        "连单 × " + std::to_string(hud.streak) + "    还剩 " +
+        SecondsText(hud.streakSeconds));
+
+    std::array<std::string, 2> columns;
+    unsigned count = 0;
+    unsigned completed = 0;
+    unsigned expired = 0;
+    for (const auto& order : hud.orders) {
+      if (order.status == OrderStatus::Served) ++completed;
+      if (order.status == OrderStatus::Expired) ++expired;
+      if (order.status != OrderStatus::Active) continue;
+      auto& column = columns[count++ % columns.size()];
+      if (!column.empty()) column += '\n';
+      column += "#" + std::to_string(order.id) + "  " + order.recipe.name +
+                "  " + SecondsText(order.remainingSeconds);
+    }
+    SetText(left_orders, count == 0 ? "暂无待交订单" : columns[0]);
+    SetText(right_orders, columns[1]);
+    const std::string totals = "交付 " + std::to_string(completed) +
+                               " 单   超时 " + std::to_string(expired) + " 单";
+    SetText(served, totals + "\n奖励 +" + std::to_string(hud.bonusTotal));
+
+    // 遮罩出现时，订单、玩家和炉子都停在同一帧。
+    panel->setVisible(hud.status != RoundStatus::Running);
+    if (panel->isVisible()) {
+      const bool paused = hud.status == RoundStatus::Paused;
+      SetText(title, paused ? "已暂停    P 继续" : (hud.targetReached ? "目标达成" : "本局未达标"));
+      SetText(points, "得分 " + std::to_string(hud.score) + " / " +
+                      std::to_string(hud.targetScore) + "    其中连单奖励 +" +
+                      std::to_string(hud.bonusTotal));
+      SetText(details, totals + "    最高连续 " + std::to_string(hud.bestStreak) + " 单");
+    }
+
+    RefreshProcessing(session->round.Stations(), steam_status, stove_status);
+  };
+}
+
 }  // namespace
 
 void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
@@ -98,29 +326,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     scene->addChild(label, 10);
   }
   auto display = [session, label, show_motion]() {
-    std::string text;
-    for (Player p : {Player::One, Player::Two}) {
-      auto i = static_cast<unsigned>(p);
-      auto d = session->controls.Movement(p);
-      if (show_motion) {
-        const int item = session->hands.HeldItem(p);
-        text += "P" + std::to_string(i + 1) + " 手持 " +
-                HeldName(session->round.Stations(), item) + "  " +
-                session->feedback[i] + "\n";
-        continue;
-      }
-      text += "P" + std::to_string(i + 1) + " (" + std::to_string(d.x) + "," +
-              std::to_string(d.y) + ") actions " +
-              std::to_string(session->presses[i]) + " last: " + session->last[i] +
-              "\n";
-    }
-    text += "P2: 方向键 + /";
-    if (show_motion) {
-      label->setString(text + "  |  P1: WASD + E");
-    } else {
-      label->setString(text + " | key " +
-                       std::to_string(session->last_key));
-    }
+    DisplayPlayers(*session, label, show_motion);
   };
   std::function<void(Player)> interact;
   std::function<void()> refresh_round;
@@ -223,11 +429,6 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     place_players();
 
     screen::Text(scene, screen::LevelTitle(selected), 23, 48, 684, screen::kGold, 0);
-    auto* header = screen::Text(scene, " ", 21, 898, 684, screen::kPaper, 1);
-    auto* left_orders = screen::Text(scene, " ", 17, 48, 659, screen::kPaper, 0);
-    auto* right_orders = screen::Text(scene, " ", 17, 340, 659, screen::kPaper, 0);
-    left_orders->setVisible(false);
-    right_orders->setVisible(false);
     notice->setVisible(true);
     SetText(notice, "五料试做   ·   暂不结算");
     screen::Panel(scene, 355, 562, 250, 27,
@@ -257,89 +458,8 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
           "   V 加工动画：" + (station_view->HasEffects() ? "开" : "关"));
       refresh_stations();
     };
-    auto* stove_status = screen::Text(scene, " ", 16, 48, 100, screen::kGold, 0);
-    auto* steam_status = screen::Text(scene, " ", 16, 292, 100, screen::kGold, 0);
-    screen::Text(scene, trial ? "P  暂停或继续     R  重新开始游戏     Esc  返回编辑"
-                              : "P  暂停或继续     R  重新开始游戏     Esc  返回选关",
-                 15, 912, 100, screen::kMint, 1);
-    auto* streak = screen::Text(scene, " ", 17, 450, 684, screen::kGold);
-    auto* served = screen::Text(scene, " ", 16, 900, 625, screen::kMint, 1);
-    served->setVisible(false);
-    streak->setVisible(false);
-    left_orders->setAnchorPoint({0, 1});
-    right_orders->setAnchorPoint({0, 1});
     auto* panel = cocos2d::LayerColor::create({9, 28, 27, 195});
-    scene->addChild(panel, 30);
-    screen::Panel(panel, 205, 210, 550, 300, screen::kPaper);
-    auto* title = screen::Text(panel, " ", 34, 480, 449, screen::kInk);
-    auto* points = screen::Text(panel, " ", 21, 480, 391, screen::kInk);
-    auto* details = screen::Text(panel, " ", 17, 480, 345, screen::kInk);
-    refresh_round = [session, header, left_orders, right_orders, stove_status, steam_status,
-                     streak, served, panel, title, points, details, refresh_stations]() {
-      refresh_stations();
-      const auto hud = session->round.GetHud();
-      SetText(header, "剩余 " + SecondsText(hud.remainingSeconds) +
-                      "   得分 " + std::to_string(hud.score) + "/" +
-                      std::to_string(hud.targetScore));
-      SetText(streak, hud.streak == 0 ? "20 秒内连续出餐可获奖励" :
-          "连单 × " + std::to_string(hud.streak) + "    还剩 " +
-          SecondsText(hud.streakSeconds));
-
-      std::array<std::string, 2> columns;
-      unsigned count = 0;
-      unsigned completed = 0;
-      unsigned expired = 0;
-      for (const auto& order : hud.orders) {
-        if (order.status == OrderStatus::Served) ++completed;
-        if (order.status == OrderStatus::Expired) ++expired;
-        if (order.status != OrderStatus::Active) continue;
-        auto& column = columns[count++ % columns.size()];
-        if (!column.empty()) column += '\n';
-        column += "#" + std::to_string(order.id) + "  " + order.recipe.name +
-                  "  " + SecondsText(order.remainingSeconds);
-      }
-      SetText(left_orders, count == 0 ? "暂无待交订单" : columns[0]);
-      SetText(right_orders, columns[1]);
-      const std::string totals = "交付 " + std::to_string(completed) +
-                                 " 单   超时 " + std::to_string(expired) + " 单";
-      SetText(served, totals + "\n奖励 +" + std::to_string(hud.bonusTotal));
-
-      // 遮罩出现时，订单、玩家和炉子都停在同一帧。
-      panel->setVisible(hud.status != RoundStatus::Running);
-      if (panel->isVisible()) {
-        const bool paused = hud.status == RoundStatus::Paused;
-        SetText(title, paused ? "已暂停    P 继续" : (hud.targetReached ? "目标达成" : "本局未达标"));
-        SetText(points, "得分 " + std::to_string(hud.score) + " / " +
-                        std::to_string(hud.targetScore) + "    其中连单奖励 +" +
-                        std::to_string(hud.bonusTotal));
-        SetText(details, totals + "    最高连续 " + std::to_string(hud.bestStreak) + " 单");
-      }
-
-      StationSnapshot steam{};
-      if (session->round.Stations().ReadStation(kSteamerStation, steam)) {
-        if (steam.processing == ProcessingStage::Steaming) {
-          SetText(steam_status, "蒸制中 " +
-              std::to_string(static_cast<int>(steam.progress * 100.0)) + "%");
-        } else {
-          SetText(steam_status, steam.processing == ProcessingStage::Ready
-              ? "已蒸好，可以取出" : "蒸锅空闲");
-        }
-      }
-      StationSnapshot stove{};
-      if (!session->round.Stations().ReadStation(kStoveStation, stove)) return;
-      switch (stove.processing) {
-        case ProcessingStage::Heating:
-          SetText(stove_status, "炉子加热中 " +
-              std::to_string(static_cast<int>(stove.progress * 100.0)) + "%");
-          break;
-        case ProcessingStage::Ready:
-          SetText(stove_status, stove.burnWarning ? "即将烧焦，请取出"
-                                                 : "炉子已熟，可以取出");
-          break;
-        case ProcessingStage::Burned: SetText(stove_status, "已烧焦，空手交互清理"); break;
-        default: SetText(stove_status, "炉子空闲"); break;
-      }
-    };
+    refresh_round = MakeRoundRefresh(scene, trial, session, refresh_stations, panel);
     restart_round = [session, place_players, rows, map, selected, redraw, station_view]() {
       if (!session->round.Restart()) return;
       station_view->Reset();
@@ -393,75 +513,13 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
           if (effective_seconds > 0) {
             session->light_time += static_cast<float>(effective_seconds);
             DrawWindowLight(light, night, session->light_time);
-            const auto players = session->controls.positions();
-            auto& food = session->round.Stations();
-            const bool moved = UpdateStove(food, *map, *rows, players);
-            bool move_warning = false;
-            bool stove_blocked = false;
+            const bool moved = UpdateStove(session->round.Stations(), *map, *rows,
+                                           session->controls.positions());
             if (moved) redraw();
-            StationSnapshot stove{};
-            if (food.ReadStation(kStoveStation, stove)) {
-              const auto state = session->cue.Advance(
-                  effective_seconds, moved, stove.relocation);
-              const bool visible = state != StoveCue::State::Hidden;
-              move_warning = state == StoveCue::State::Soon;
-              warning->setVisible(move_warning);
-              stove_blocked = state == StoveCue::State::Blocked;
-              blocked->setVisible(stove_blocked);
-              if (move_warning) {
-                const float wave = std::sin(session->light_time * 6.f);
-                warning->setScale(0.97f + 0.03f * wave);
-              }
-              notice->setVisible(true);
-              if (!visible) SetText(notice, "五料试做   ·   暂不结算");
-              if (visible)
-                SetText(notice, state == StoveCue::State::Blocked
-                                    ? "! 炉位受阻，等待让开" : "! 烤炉即将移位");
-            }
-            station_view->Audio().SetRoundStatus(session->round.Status());
-            station_view->Advance(effective_seconds, moved, move_warning);
-            if (session->movement_cues.EnteredBlockedStove(stove_blocked)) {
-              station_view->Audio().PlayOneShot("player/blocked.ogg", 0.67f);
-            }
-            const float dt = static_cast<float>(effective_seconds);
-            const auto directions = session->controls.Advance(*map, dt);
-            const auto& next = session->controls.positions();
-            using Sound = MovementCues::Sound;
-            switch (session->movement_cues.Advance(players, next, directions, dt)) {
-              case Sound::Step:
-                station_view->Audio().PlayOneShot("player/step.ogg", 0.80f);
-                break;
-              case Sound::Bump:
-                station_view->Audio().PlayOneShot("player/bump.ogg", 0.88f);
-                break;
-              case Sound::Wall:
-                station_view->Audio().PlayOneShot("player/wall.ogg", 0.81f);
-                break;
-              case Sound::None:
-                break;
-            }
-            for (unsigned i = 0; i < next.size(); ++i) {
-              const auto before = players[i];
-              const auto position = next[i];
-              if (trace && i == 0) {
-                const auto move = directions[0];
-                const char* state = move.x >= 0 ? "无左移输入"
-                                    : position.x < before.x ? "向左移动"
-                                                           : "左侧受阻";
-                SetText(trace, std::string(state) + "  x=" +
-                                   std::to_string(std::lround(position.x)) +
-                                   " y=" + std::to_string(std::lround(position.y)));
-              }
-              const auto facing = session->controls.facing(i);
-              const auto target = HighlightCell(*map, position, facing);
-              const int id = map->StationAt(target);
-              const int hand = session->hands.HeldItem(static_cast<Player>(i));
-              const auto hint = ActionHint(food, id, hand);
-              SetText(hints[i], hint.empty() ? "" :
-                      (i == 0 ? "P1  " : "P2  ") + hint);
-              session->chefs[i]->Advance(before, position, directions[i],
-                                          facing, target, dt);
-            }
+            UpdateStoveFeedback(*session, *station_view, effective_seconds,
+                                moved, warning, blocked, notice);
+            AdvancePlayers(*session, *map, static_cast<float>(effective_seconds),
+                           station_view->Audio(), trace, hints);
           }
           session->controls.SetPaused(session->round.Status() != RoundStatus::Running);
           refresh_round();
@@ -503,22 +561,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     }
     display();
   };
-#if CC_TARGET_PLATFORM == CC_PLATFORM_MAC
-  if (show_motion) {
-    InstallGameKeys(scene, set, [session]() { session->controls.Clear(); });
-  }
-#endif
-#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32 || CC_TARGET_PLATFORM == CC_PLATFORM_MAC
-  auto* lost = cocos2d::EventListenerCustom::create(
-      cocos2d::GLViewImpl::EVENT_WINDOW_UNFOCUSED,
-      [session](cocos2d::EventCustom*) { session->controls.Clear(); });
-  scene->getEventDispatcher()->addEventListenerWithSceneGraphPriority(lost, scene);
-#endif
-  auto keys = cocos2d::EventListenerKeyboard::create();
-  keys->onKeyPressed = [set](Key k, cocos2d::Event*) { set(k, true); };
-  keys->onKeyReleased = [set](Key k, cocos2d::Event*) { set(k, false); };
-  scene->getEventDispatcher()->addEventListenerWithSceneGraphPriority(keys,
-                                                                      scene);
+  InstallInputListeners(scene, show_motion, session, set);
   display();
 }
 }  // namespace kitchen

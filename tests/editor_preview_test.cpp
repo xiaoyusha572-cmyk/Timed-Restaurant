@@ -28,6 +28,24 @@ int main() {
     ReviewLevelEditor editor(level);
     std::stringstream file;
     assert(editor.Save(file));
+    // A draft can come directly from a level, bypassing the file loader.
+    for (int width : {13, 0, 3}) {
+      auto rows = level.layout;
+      rows[1] = std::string(width, '.');
+      ReviewLevelEditor bad({"bad", "bad", rows});
+      const Cell end{11, 4};
+      assert(!bad.SetWall(end, true));
+      assert(!bad.ToggleSteamer(end));
+      assert(!bad.AddSupply(end, 'C'));
+      assert(!bad.MoveMarker(FindMarker(rows, 'A'), end));
+      assert(!bad.MoveMarker(end, {1, 4}));
+      assert(!bad.PreviewMove(end)[4][1]);
+      assert(!bad.Build() && bad.Layout() == rows);
+      std::stringstream input;
+      input << "KITCHEN_LAYOUT 1\n";
+      for (const auto& row : rows) input << row << '\n';
+      assert(!editor.Load(input) && editor.Layout() == level.layout);
+    }
     for (char marker : std::string("AB123456789SCTP"))
       CheckMoves(editor, FindMarker(level.layout, marker));
     const Cell pad = FindMarker(level.layout, 'P');

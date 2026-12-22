@@ -113,7 +113,7 @@ class ReviewLevelEditor {
     if (!ReadLine(input, &line) || line != "KITCHEN_LAYOUT 1") return false;
     ReviewLayout candidate;
     for (auto& row : candidate) {
-      if (!ReadLine(input, &row)) return false;
+      if (!ReadLine(input, &row) || row.size() != kReviewWidth) return false;
     }
     input >> std::ws;
     if (input.bad() || !input.eof()) return false;
@@ -143,9 +143,11 @@ class ReviewLevelEditor {
     return true;
   }
 
-  static bool Contains(Cell cell) {
+  // Validate the actual row before any unchecked access in At().
+  bool Contains(Cell cell) const {
     return cell.x >= 0 && cell.x < kReviewWidth && cell.y >= 0 &&
-           cell.y < kReviewHeight;
+           cell.y < kReviewHeight &&
+           layout_[kReviewHeight - 1 - cell.y].size() == kReviewWidth;
   }
 
   char& At(Cell cell) { return layout_[kReviewHeight - 1 - cell.y][cell.x]; }

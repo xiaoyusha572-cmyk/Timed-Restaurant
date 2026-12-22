@@ -57,3 +57,9 @@ AI 辅助修改 A 的 layout_view.cpp/.h、kitchen_view.cpp 和 InputProbe.cpp �
 - Kenney Vleugels 的 [Particle Pack 1.1](https://kenney.nl/assets/particle-pack)，授权 [CC0](https://creativecommons.org/publicdomain/zero/1.0/)。只取 PNG (Transparent) 下的 circle_05.png 和 star_07.png，原图及许可位于 Resources/atelier/kenney/。贴图与原包逐字节核对，运行时调整位置、色调、大小和透明度。前者模拟窗光和灯笼漫反射，后者点缀备用炉位的黄铜边缘。未引入其他人物图集或食材素材。
 - AI 辅助实现 chef_pose.h 的待机相位和淡入淡出、kitchen_view.cpp 的交替抬脚与环境光、layout_view.cpp 的炉位高光。ChefMotion 仍只管理单人动作时间，姿态不写入碰撞、朝向和持物状态。每个场景由光照节点持有两个精灵，重开复用，每帧更新代价固定。没有额外定时器或继承层次。
 - 复核命令为 zsh ../ab-build.command 和 bash ../ab-test.sh（工作区本地脚本）。chef_pose_test.cpp 新增静止、暂停冻结、撞墙收势和重置断言。键盘实机和 Windows 构建须在新版本上另验。
+
+### 个人终审工作区（基于 7d6e2da）
+
+AI 协助复核 A 的控制、地图和可视化代码，发现直接传入非标准宽度草稿时可绕过坐标检查。修改 Classes/Map/review_level_editor.h，并在 tests/editor_preview_test.cpp 覆盖空行、短行、超长行、读档失败保留原稿。原版在 13 列放墙用例上复现断言失败，修复后 SANITIZE=1 bash tools/check_a.sh 十组通过，Mac Debug 重新编译成功。AI 还协助编写 tools/check_a.sh、README.md、A_FINAL_REVIEW.md 和 A_DEFENSE.md。原始对话需按课程要求另附，最终提交号及 Windows 结果待补。
+
+P0 复核将 InputProbe.cpp 的输入监听、界面刷新、移炉反馈、移动与声音拆成文件内部函数。普通和消毒器测试各通过十组，Mac 已进入中央岛台。场景按键回归和 Windows 新构建待验。详见 [模块与对话索引](A_AI_INDEX.md)。

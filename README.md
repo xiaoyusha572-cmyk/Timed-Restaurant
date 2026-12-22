@@ -4,7 +4,7 @@
 
 玩家在俯视角厨房中移动，按订单取料、加工、装盘并交付，在规定时间内达到目标分数。基础版本以单人完整游玩为目标。
 
-当前 A 分支 `feature/player-map` 包含 B 的 KitchenGame 炉子原型及 Windows 构建配置。Windows 复现步骤见 [HANDOFF.txt](HANDOFF.txt)，自动编译说明见 [Windows CI](docs/WINDOWS_CI.md)。下列功能为项目目标。
+本页对应 A 的 `feature/player-map` 个人审查版。可体验两图、双人、五料、双装盘台和动态烤炉。画面标为“五料试做 · 暂不结算”，五道新菜的个人计分须在最终联调版验证。见 [A 技术说明及审查](docs/A_FINAL_REVIEW.md) 和 [A 开发记录](docs/A_PLAYER_MAP_LOG.md)。
 
 ## 项目地址
 
@@ -24,28 +24,38 @@
 | 订单与计分 | 多订单独立倒计时；正确交付只结算一单；明确同菜多单匹配顺序；错单、烧焦和超时有反馈且不给正确交付分 |
 | 关卡与流程 | 至少 2 张原创地图；关卡选择、暂停/继续、重开和结果界面；暂停同步冻结关卡、订单及加工计时 |
 
-在基础功能稳定后，再考虑同屏双人、连续出餐奖励、动态工位、新加工方式和关卡编辑器。具体规则和验收项见 [课程要求清单](docs/COURSE_CHECKLIST.md)。
+当前个人版支持同屏双人、动态烤炉、蒸制和关卡编辑。连续出餐奖励由 C 的订单模块负责。具体规则和验收项见 [课程要求清单](docs/COURSE_CHECKLIST.md)。
 
 ## 三人开发分工
 
-以下是职责安排，A/B/C 为角色代号，具体成员对应关系由小组确认后补充。
+| 成员 | 主要职责 |
+| --- | --- |
+| A | 双人输入、运动碰撞、交互目标和持物槽、地图与编辑核心、动态位置同步、角色及地图呈现、CI |
+| B | 工程依赖、工位与食材生命周期、加工及记录、工位规则、食材反馈及音效 |
+| C | 菜谱判定、订单、出餐及计分、统一时钟、选关与编辑器 UI、集成验收与打包 |
 
-| 角色 | 主要负责 | 首轮交付 |
-| --- | --- | --- |
-| A：角色与地图 | 输入、移动、碰撞、持物与拾放；地图加载与厨房布局 | 一张能走动、能拾放物品的原型地图 |
-| B：食材与工位 | 食材状态、切配、加热、烧焦、装盘与菜谱识别 | 一道能从原料加工成成品的菜 |
-| C：订单与流程 | 订单、计时、交付匹配、计分、暂停重开及结算 | 一张订单可被正确交付、计分并结算 |
+## 构建与操作
 
-第一轮共同目标：**一张图、一道菜、一张订单，走通“取料 → 加工 → 装盘 → 交单 → 结算”。**
+Windows 构建依照 [工作流](.github/workflows/windows-build.yml)。使用含 C++ 工具的 Visual Studio 18 2026、Win32、Python 3.12、CMake 4.3.1 和 Cocos2d-x 4.0。首次在干净的仓库根目录使用 PowerShell，保证 cmake 在 PATH 中。依赖脚本下载固定依赖并补齐模板资源。
 
-## 开发环境与运行状态
+```powershell
+git clone https://github.com/cocos2d/cocos2d-x.git .ci/cocos2d-x
+git -C .ci/cocos2d-x checkout e3438ed3fd10a304b7ca2cd3dad9b29fead818d2
+python .github/scripts/prepare-cocos.py .ci/cocos2d-x
+$sdk = (Resolve-Path .ci/cocos2d-x).Path
+$py = (Get-Command python).Source
+cmake -S . -B build-win32 -G 'Visual Studio 18 2026' -A Win32 '-DCMAKE_POLICY_VERSION_MINIMUM=3.5' '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW' '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded' "-DPYTHON_COMMAND=$py" "-DCOCOS2DX_ROOT_PATH=$sdk"
+cmake --build build-win32 --config Release --target KitchenGame -- /m:1 /nr:false
+Set-Location build-win32/bin/KitchenGame/Release
+.\KitchenGame.exe
+```
 
-- 游戏引擎统一使用 **Cocos2d-x 4.0**，应用逻辑使用 C++。
-- 本地 Mac 已通过 CMake 3.31.6 和 Apple Clang 21 编译运行独立的 3.17 示例；Apple 芯片电脑通过 Rosetta 运行 x86_64 示例。
-- 上述验证仅针对独立示例，不表示本仓库已有可运行的厨房游戏，也不表示 Windows 环境已验证。
-- 游戏工程合入后，补充仓库自身的依赖获取方式、构建命令、启动入口和键位说明。当前不提供尚未经验证的构建命令。
+Debug 需同步替换配置名与输出目录。分发时保留 DLL、Resources 和许可证。Mac 复核沿用已有 x86_64 工作区与模板资源，未核实干净克隆的一键 Mac 构建。
 
-平台差异和待补充内容见 [开发环境记录](docs/ENVIRONMENT.md)。
+- 选关按 1 或 2，左右选择后回车进入，E 打开编辑器。
+- P1 用 WASD 移动、E 交互。P2 用方向键移动、主键盘 / 交互。先朝向目标，长按交互只触发一次。
+- P 暂停或继续，R 重开，Esc 返回。编辑器内 T 试玩、S 保存、L 读取，保存前确认当前存档可覆盖。
+- 在装好 Bash 和 Clang 的 Mac 上运行 `bash tools/check_a.sh`。加 `SANITIZE=1` 开启地址和未定义行为检查。此命令不启动游戏。
 
 ## 获取与协作
 
@@ -69,7 +79,15 @@ docs/SOURCES_AND_AI.md        第三方来源和 AI 辅助记录
 .github/pull_request_template.md  合并请求填写模板
 ```
 
-游戏源码、资源和构建配置的目录结构将在工程接入时确定。第三方引擎与依赖应与团队原创代码分开存放。
+源码在 Classes，资源在 Resources，接口测试在 tests。引擎与第三方依赖单独准备。
+
+## A 模块复核
+
+在仓库根目录运行 `bash tools/check_a.sh`。支持 Clang 和相应运行库的环境可再运行 `SANITIZE=1 bash tools/check_a.sh`。十组测试覆盖 C++ 逻辑，不启动引擎。场景回调、真实键盘及声音另做窗口验证。
+
+- [源码审查与测试证据](docs/A_FINAL_REVIEW.md)
+- [个人答辩与现场演示](docs/A_DEFENSE.md)
+- [AI 辅助开发模块索引](docs/A_AI_INDEX.md)
 
 ## 引用与提交材料
 

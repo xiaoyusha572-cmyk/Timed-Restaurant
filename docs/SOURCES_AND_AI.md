@@ -87,3 +87,7 @@ A+B 联调。AI 协助整合 d7f4fba 和 cc62cbc，处理 InputProbe.cpp、level
 
 ### A · 手绘双厨试版
 Resources/atelier/portraits.png 由 OpenAI 图像生成辅助制作，按两行三列排列，每行从左到右为正面、侧面、背面。kitchen_view.cpp 复用侧面镜像，按实际行走步幅调节鞋子和身体位置。场景节点持有精灵，ChefView 仅借用，关卡退出时随场景释放。原碰撞体、工位判定和持物坐标不变。
+
+### A 的个人终审补充
+
+[模块、文件、验证与对话编号](A_AI_INDEX.md)。对话文字单独提交给课程组，不随公开源码分发。
