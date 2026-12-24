@@ -461,11 +461,12 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     auto* panel = cocos2d::LayerColor::create({9, 28, 27, 195});
     refresh_round = MakeRoundRefresh(scene, trial, session, refresh_stations, panel);
     restart_round = [session, place_players, rows, map, selected, redraw, station_view]() {
-      if (!session->round.Restart()) return;
+      auto initial_map = LoadReviewLayout(selected.layout);
+      if (!initial_map || !session->round.Restart()) return;
       station_view->Reset();
       session->cue = StoveCue{};
       *rows = selected.layout;
-      *map = *LoadReviewLayout(*rows);
+      *map = *initial_map;
       redraw();
       session->hands.Reset();
       session->feedback = {};
