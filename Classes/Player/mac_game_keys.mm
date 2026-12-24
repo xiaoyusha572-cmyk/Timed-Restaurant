@@ -49,7 +49,7 @@ Class GameInputViewClass(Class base) {
 void ToggleKitchenFullscreen() {
   auto* view = static_cast<cocos2d::GLViewImpl*>(
       cocos2d::Director::getInstance()->getOpenGLView());
-  NSWindow* window = (NSWindow*)view->getCocoaWindow();
+  NSWindow* window = view ? view->getCocoaWindow() : nil;
   if (!window || !window.visible || window.miniaturized || !window.screen) return;
   if (window.styleMask & NSWindowStyleMaskFullScreen) {
     [window toggleFullScreen:nil];
@@ -111,8 +111,8 @@ void FinishKitchenFrames() {
 void InstallGameKeys(cocos2d::Scene* scene,
                      std::function<void(Key, bool)> handle,
                      std::function<void()> clear) {
-  NSWindow* window = (NSWindow*)cocos2d::Director::getInstance()
-                         ->getOpenGLView()->getCocoaWindow();
+  auto* gl_view = cocos2d::Director::getInstance()->getOpenGLView();
+  NSWindow* window = gl_view ? gl_view->getCocoaWindow() : nil;
   if (!window) return;
   NSView* view = window.contentView;
   Class original = view ? object_getClass(view) : Nil;

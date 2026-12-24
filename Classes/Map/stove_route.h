@@ -1,6 +1,7 @@
 #ifndef TIMED_RESTAURANT_CLASSES_MAP_STOVE_ROUTE_H_
 #define TIMED_RESTAURANT_CLASSES_MAP_STOVE_ROUTE_H_
 
+#include <algorithm>
 #include <array>
 #include <utility>
 
