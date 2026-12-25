@@ -93,6 +93,7 @@ struct RoundConfig {
     int targetScore;
     std::vector<OrderSeed> orders;
     std::vector<ScheduledOrder> scheduledOrders; // 按出现时间排列，同一时刻按配置顺序出现。
+    std::vector<OrderSeed> refillOrders; // 正式地图按菜谱轮换补单，自定义定时关卡留空。
 };
 
 enum class OrderStatus { Active, Served, Expired, Closed };
@@ -118,6 +119,7 @@ struct DeliveryResult {
 };
 
 constexpr std::size_t kMaxOrders = 4;
+constexpr std::size_t kCounterSlots = 3;
 struct HudOrder {
     OrderId id;
     Recipe recipe;
@@ -186,6 +188,7 @@ private:
     double elapsedSeconds_ = 0.0;
     double clockError_ = 0.0;
     std::size_t nextScheduledOrder_ = 0;
+    std::size_t nextRefill_ = 0;
     long long score_ = 0;
     std::vector<Order> orders_;
     DeliveryResult lastDelivery_{DeliveryStatus::None, 0, 0, 0};

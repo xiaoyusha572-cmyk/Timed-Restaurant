@@ -10,7 +10,7 @@
 namespace kitchen {
 constexpr char kToggleFullscreen[] = "kitchen.toggleFullscreen";
 
-cocos2d::Scene* CreateLevelMenu();
+cocos2d::Scene* CreateLevelMenu(bool solo = false);
 cocos2d::Scene* CreateKitchenScene(const ReviewLevel& level, bool trial = false);
 cocos2d::Scene* CreateLevelEditor(const ReviewLevel& level);
 

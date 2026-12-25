@@ -94,7 +94,8 @@ int main() {
     // P2 先把另一盘放回 B 台，腾出手再拿 A 台的成品。
     assert(use(two, 'P') == "已放回餐盘");
     assert(hands.HeldItem(two) == kEmptyHand);
-    if (std::string(level.id) == "island") round.Advance(20);
+    // 岛台的首单到期腾出空位后，补入凉菜。
+    if (std::string(level.id) == "island") round.Advance(65);
     assert(use(one, '9') == "已放回餐盘");
     assert(use(one, '5') == "已取走");
     assert(use(one, '6') == "已放好，再按一次切配");

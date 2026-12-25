@@ -194,7 +194,11 @@ void DrawLevelPreview(Node* card, const ReviewLevel& level, const Vec2& origin) 
   auto* preview = Node::create();
   preview->setPosition(origin);
   card->addChild(preview, 1);
-  DrawLayout(preview, level.layout, 32, true,
+  auto rows = level.layout;
+  if (level.solo) {
+    for (auto& row : rows) for (auto& tile : row) if (tile == 'B') tile = '.';
+  }
+  DrawLayout(preview, rows, 32, true,
              std::string(level.id) == "corridors");
 }
 

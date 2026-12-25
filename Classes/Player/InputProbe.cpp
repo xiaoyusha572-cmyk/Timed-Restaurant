@@ -137,7 +137,7 @@ void AdvancePlayers(SessionState& session, const KitchenMap& map, float dt,
   const auto& next = session.controls.positions();
   PlayMovementSound(session, audio, session.movement_cues.Advance(
                                players, next, directions, dt));
-  for (unsigned i = 0; i < next.size(); ++i) {
+  for (unsigned i = 0; i < session.controls.Count(); ++i) {
     const auto before = players[i];
     const auto position = next[i];
     if (trace && i == 0) {
@@ -217,10 +217,11 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
   std::function<void(Player)> interact;
   std::function<void()> refresh_round;
   std::function<void()> restart_round;
-  const auto leave_round = [trial]() {
+  const bool solo = level && level->solo;
+  const auto leave_round = [trial, solo]() {
     auto* director = cocos2d::Director::getInstance();
     if (trial) director->popScene();
-    else director->replaceScene(CreateLevelMenu());
+    else director->replaceScene(CreateLevelMenu(solo));
   };
   if (show_motion) {
     const ReviewLevel& selected = level ? *level : ReviewLevels().front();
@@ -290,12 +291,16 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     };
     redraw();
     auto& chefs = session->chefs;
-    for (unsigned i = 0; i < chefs.size(); ++i)
+    for (unsigned i = 0; i < (solo ? 1u : 2u); ++i)
       chefs[i].reset(new ChefView(board, i == 0));
+    // 工位反馈共用双人接口，单人局不创建第二个厨师。
+    auto* unused = cocos2d::Node::create();
+    unused->setVisible(false);
+    board->addChild(unused);
     const auto station_view = std::make_shared<StationFeedbackView>(
         station_layer,
-        std::array<cocos2d::Node*, 2>{{chefs[0]->carry(), chefs[1]->carry()}},
-        std::array<cocos2d::Node*, 2>{{chefs[0]->body(), chefs[1]->body()}});
+        std::array<cocos2d::Node*, 2>{{chefs[0]->carry(), solo ? unused : chefs[1]->carry()}},
+        std::array<cocos2d::Node*, 2>{{chefs[0]->body(), solo ? unused : chefs[1]->body()}});
     station_layer->setOnExitCallback([station_view]() { station_view->Audio().StopAll(); });
     const auto refresh_stations = [session, station_view]() {
       station_view->Audio().SetRoundStatus(session->round.Status());
@@ -303,13 +308,13 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
                             {{session->hands.HeldItem(Player::One),
                               session->hands.HeldItem(Player::Two)}});
     };
-    auto place_players = [map, session, light, night]() {
+    auto place_players = [map, session, light, night, solo]() {
       session->light_time = 0;
       DrawWindowLight(light, night, 0);
-      session->controls.Reset(*map);
+      session->controls.Reset(*map, solo);
       session->movement_cues = MovementCues{};
       session->next_step = 0;
-      for (unsigned i = 0; i < session->chefs.size(); ++i) {
+      for (unsigned i = 0; i < session->controls.Count(); ++i) {
         const auto position = session->controls.positions()[i];
         const auto facing = session->controls.facing(i);
         session->chefs[i]->Reset(position, facing,
@@ -335,6 +340,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
                         stove.processing == ProcessingStage::Burned);
       view->Refresh(session->round.GetHud());
       for (Player p : {Player::One, Player::Two}) {
+        if (static_cast<unsigned>(p) >= session->controls.Count()) continue;
         view->Hand(static_cast<unsigned>(p), HeldName(session->round.Stations(), session->hands.HeldItem(p)));
       }
     };

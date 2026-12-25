@@ -17,16 +17,21 @@ struct PlayerAim {
 // Both players move from the same frame so neither gets update-order priority.
 class PlayerControls {
  public:
-  void Reset(const KitchenMap& map) {
+  void Reset(const KitchenMap& map, bool solo = false) {
+    solo_ = solo;
     input_ = DualInput{};
     facing_ = {{Facing::Right, Facing::Left}};
     for (unsigned i = 0; i < positions_.size(); ++i) {
       positions_[i] = StationCenter(map.Spawn(i));
     }
+    // 不让第二个出生点挡路或占住要移过去的炉位。
+    if (solo_) positions_[1] = {-80.f, -80.f};
   }
 
+  unsigned Count() const { return solo_ ? 1u : 2u; }
+
   void Set(Player player, Action action, bool down) {
-    if (input_.paused()) return;
+    if (input_.paused() || (solo_ && player == Player::Two)) return;
     input_.Set(player, action, down);
     if (!down) return;
     auto& facing = facing_.at(static_cast<unsigned>(player));
@@ -49,7 +54,10 @@ class PlayerControls {
   std::array<Direction, 2> Advance(const KitchenMap& map, float seconds) {
     const std::array<Direction, 2> moves{{Movement(Player::One),
                                           Movement(Player::Two)}};
-    if (!input_.paused()) positions_ = MovePair(map, positions_, moves, seconds);
+    if (!input_.paused()) {
+      if (solo_) positions_[0] = MoveOnMap(map, positions_[0], moves[0], seconds);
+      else positions_ = MovePair(map, positions_, moves, seconds);
+    }
     return moves;
   }
 
@@ -59,6 +67,7 @@ class PlayerControls {
   }
 
  private:
+  bool solo_ = false;
   DualInput input_;
   std::array<PlayerPosition, 2> positions_{};
   std::array<Facing, 2> facing_{{Facing::Right, Facing::Left}};

@@ -239,6 +239,50 @@ struct KitchenTest {
   }
 };
 
+void CheckRefill() {
+  for (auto level : ReviewLevels()) {
+    const auto base = KitchenOrders(level);
+    for (bool solo : {false, true}) {
+      level.solo = solo;
+      const auto config = KitchenOrders(level);
+      Check(config.timeLimit == (solo ? 180 : 150), "Mode duration");
+      OrderFlow flow;
+      Check(flow.Start(config), "Start continuous service");
+      for (unsigned i = 0; i < config.refillOrders.size(); ++i)
+        Check(config.refillOrders[i].timeLimit ==
+              base.refillOrders[i].timeLimit * (solo ? 1.3 : 1), "Mode ticket time");
+      TicketFeedback feedback;
+      for (int i = 0; i < 18; ++i) {
+        auto hud = flow.GetHud();
+        feedback.Update(hud);
+        Check(feedback.notices.empty() && hud.orders.size() == 3u + i, "Refill immediately");
+        const auto& ticket = hud.orders[i];
+        Plate plate;
+        for (const auto& part : ticket.recipe.ingredients) {
+          plate.emplace_back(part.ingredient, IngredientState::Prepared, part.steps);
+          auto& log = plate.back().contributions;
+          for (auto step : part.steps) log.processing.push_back({step, 0});
+          log.platedBy = 0;
+        }
+        Check(flow.SubmitPlate(plate).orderId == ticket.id, "Quick delivery");
+        const auto after = flow.GetHud();
+        Check(after.orders[i+1].remainingSeconds == hud.orders[i+1].remainingSeconds &&
+              after.orders.back().status == OrderStatus::Active, "Other ticket keeps deadline");
+      }
+      Check(flow.Restart() && flow.Pause() && flow.Advance(100) == 0 &&
+            flow.GetHud().orders.size() == 3 && flow.Resume(), "Restart and pause");
+      for (int second = 1; second <= config.timeLimit; ++second) {
+        flow.Advance(1);
+        auto hud = flow.GetHud();
+        int count = 0;
+        for (const auto& ticket : hud.orders)
+          if (ticket.status == OrderStatus::Active) ++count;
+        Check(count == (second == config.timeLimit ? 0 : 3), "Three live orders until close");
+      }
+    }
+  }
+}
+
 void CheckOrders() {
   Check(RoundStars(74) == 0 && RoundStars(75) == 1 && RoundStars(104) == 1 &&
         RoundStars(105) == 2 && RoundStars(129) == 2 && RoundStars(130) == 3,
@@ -577,6 +621,7 @@ int main() {
   CheckDeliveryBoundary();
   CheckTicketFeedback();
   CheckStreaks();
+  CheckRefill();
   CheckOrders();
   CheckRecipes();
   for (const auto& level : ReviewLevels()) {

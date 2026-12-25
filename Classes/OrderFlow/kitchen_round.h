@@ -29,28 +29,21 @@ inline bool CanCook(const ReviewLayout& rows, const Recipe& recipe) {
 }
 
 inline RoundConfig KitchenOrders(const ReviewLevel& level) {
-  RoundConfig config{150.0, 75, {}, {}};
+  RoundConfig config{level.solo ? 180.0 : 150.0, kStarScores[0], {}, {}, {}};
   const bool night = std::string(level.id) == "corridors";
-  auto offer = [&](double at, const char* id, double seconds) {
+  auto offer = [&](const char* id, double seconds) {
     const auto* recipe = FindRecipe(id);
     if (!recipe || !CanCook(level.layout, *recipe)) return;
-    if (at == 0) config.orders.push_back({id, seconds});
-    else config.scheduledOrders.push_back({at, {id, seconds}});
+    if (level.solo) seconds *= 1.3;
+    config.refillOrders.push_back({id, seconds});
+    if (config.orders.size() < kCounterSlots) config.orders.push_back({id, seconds});
   };
-  // 两道蒸菜的时段错开，双蒸菜至少保留两轮蒸制和往返时间。
-  // 通道先交两份双食材菜时，给首张烤排骨留出跨区取送时间。
-  offer(0, "honey-ribs", night ? 85 : 65);
-  offer(0, night ? "century-cucumber" : "garlic-eggplant", 70);
-  offer(0, night ? "eggplant-ribs" : "steamed-kabocha", night ? 85 : 70);
-  offer(20, night ? "garlic-eggplant" : "century-cucumber", night ? 85 : 65);
-  offer(40, "honey-ribs", night ? 78 : 55);
-  offer(night ? 86 : 72, night ? "steamed-kabocha" : "eggplant-ribs", night ? 60 : 75);
-  offer(90, night ? "century-cucumber" : "garlic-eggplant", 55);
-  offer(115, "honey-ribs", 35);
-  if (config.orders.empty() && !config.scheduledOrders.empty()) {
-    config.orders.push_back(config.scheduledOrders.front().order);
-    config.scheduledOrders.erase(config.scheduledOrders.begin());
-  }
+  // 前三张开局就上，后两张等出餐或超时后再补。双蒸提前出现，多留出往返时间。
+  offer("honey-ribs", night ? 85 : 65);
+  offer(night ? "century-cucumber" : "garlic-eggplant", 70);
+  offer(night ? "eggplant-ribs" : "steamed-kabocha", night ? 85 : 70);
+  offer(night ? "garlic-eggplant" : "century-cucumber", night ? 85 : 75);
+  offer(night ? "steamed-kabocha" : "eggplant-ribs", night ? 70 : 95);
   return config;
 }
 

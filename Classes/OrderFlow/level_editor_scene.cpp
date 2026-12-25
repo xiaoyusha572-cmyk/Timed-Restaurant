@@ -211,7 +211,7 @@ class EditorUI {
 
   void Back() {
     if (Confirm(Pending::Back)) {
-      Director::getInstance()->replaceScene(CreateLevelMenu());
+      Director::getInstance()->replaceScene(CreateLevelMenu(base_.solo));
     }
   }
 
@@ -221,7 +221,7 @@ class EditorUI {
       Hint("无法试玩，请先连通所有工位");
       return;
     }
-    ReviewLevel trial{base_.id, base_.name, editor_.Layout()};
+    ReviewLevel trial{base_.id, base_.name, editor_.Layout(), base_.solo};
     // 试玩时保留编辑页，返回后还能接着改这张图。
     Director::getInstance()->pushScene(CreateKitchenScene(trial, true));
   }

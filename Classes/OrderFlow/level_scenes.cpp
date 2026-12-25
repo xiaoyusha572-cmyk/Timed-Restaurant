@@ -100,7 +100,7 @@ cocos2d::Scene* CreateKitchenScene(const ReviewLevel& level, bool trial) {
   return scene;
 }
 
-cocos2d::Scene* CreateLevelMenu() {
+cocos2d::Scene* CreateLevelMenu(bool solo) {
   using namespace cocos2d;
   using namespace screen;
   auto* scene = Background();
@@ -114,12 +114,20 @@ cocos2d::Scene* CreateLevelMenu() {
   });
 #endif
 
-  const auto& levels = ReviewLevels();
+  auto levels = ReviewLevels();
+  for (auto& level : levels) level.solo = solo;
+  auto switchMode = [solo]() {
+    Director::getInstance()->replaceScene(CreateLevelMenu(!solo));
+  };
+  Button(scene, "单人模式", 392, 465, 160, solo ? kGold : kPaper,
+         [solo, switchMode]() { if (!solo) switchMode(); });
+  Button(scene, "双人模式", 568, 465, 160, solo ? kPaper : kGold,
+         [solo, switchMode]() { if (solo) switchMode(); });
   auto entering = std::make_shared<bool>(false);
-  auto open = [entering](unsigned index, bool edit) {
+  auto open = [entering, levels](unsigned index, bool edit) {
     if (*entering) return;
     *entering = true;
-    const auto& level = ReviewLevels()[index];
+    const auto& level = levels[index];
     Director::getInstance()->replaceScene(
         edit ? CreateLevelEditor(level) : CreateKitchenScene(level));
   };
@@ -145,7 +153,6 @@ cocos2d::Scene* CreateLevelMenu() {
     Text(card, LevelTitle(levels[i]), 23, 74, 378, accent, 0);
     Text(card, i ? "灯笼夜市 · 进阶" : "暖阳午市 · 入门", 16, 342, 378, accent);
     DrawLevelPreview(card, levels[i], {24, 166});
-    Text(card, "150 秒 · 一星 75 分 · 双装盘台 · 移动烤炉", 13, 24, 148, accent, 0);
     DrawLevelRecord(card, levels[i], accent);
     Button(card, "开始游戏  " + std::to_string(i + 1), 137, 112, 226,
            kGold, [i, open]() { open(i, false); });
@@ -176,11 +183,12 @@ cocos2d::Scene* CreateLevelMenu() {
   Panel(scene, 148, 8, 664, 60, Color3B(75, 39, 32));
   Text(scene, "← → 选关       回车 开始       E 编辑       1 / 2 快速进入",
        15, 480, 53, kGold);
-  Text(scene, "P1   WASD + E        P2   方向键 + /",
+  Text(scene, solo ? "Tab 切换模式      P1   WASD + E" : "Tab 切换模式      P1   WASD + E        P2   方向键 + /",
        15, 480, 24, kPaper);
   auto* keys = EventListenerKeyboard::create();
-  keys->onKeyReleased = [select, selected, open](EventKeyboard::KeyCode key, Event*) {
+  keys->onKeyReleased = [select, selected, open, switchMode](EventKeyboard::KeyCode key, Event*) {
     using Key = EventKeyboard::KeyCode;
+    if (key == Key::KEY_TAB) { switchMode(); return; }
     if (key == Key::KEY_LEFT_ARROW) select(0);
     if (key == Key::KEY_RIGHT_ARROW) select(1);
     if (key == Key::KEY_ENTER) open(*selected, false);

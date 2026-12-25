@@ -17,7 +17,7 @@ const Color3B biscuit(255, 229, 186);
 
 // 选关读分和结算存分共用同一个关卡编号。
 std::string BestKey(const ReviewLevel& level) {
-  return std::string("kitchen.best.five.") + level.id;
+  return std::string(level.solo ? "kitchen.best.solo." : "kitchen.best.five.") + level.id;
 }
 
 void Fit(Label* label, const std::string& text, float width) {
@@ -69,7 +69,11 @@ void StarRow(Node* parent, float y, int earned) {
   }
 }
 
-void Controls(Node* page, float y) {
+void Controls(Node* page, float y, bool solo) {
+  if (solo) {
+    Text(page, "P1    WASD 移动       E 交互", 18, 480, y-30, brown);
+    return;
+  }
   const float columns[] = {315, 480, 645};
   const char* rows[][3] = {{"角色", "移动方式", "交互方式"},
                            {"P1", "W A S D", "E"}, {"P2", "方向键", "/"}};
@@ -181,12 +185,12 @@ void DrawLevelRecord(Node* card, const ReviewLevel& level, Color3B accent) {
   const auto key = BestKey(level);
   const int best = UserDefault::getInstance()->getIntegerForKey(key.c_str(), 0);
   const auto record = best ? "最佳 " + std::to_string(best) + " 分 · " +
-      std::to_string(RoundStars(best)) + " 星" : "暂无纪录";
-  Text(card, record, 14, 408, 148, accent, 1);
+      std::to_string(RoundStars(best)) + " 星" : "暂无记录";
+  Text(card, record, 14, 216, 148, accent);
 }
 
 RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
-    : bestKey_(BestKey(level)), trial_(trial),
+    : bestKey_(BestKey(level)), solo_(level.solo), trial_(trial),
       taught_(trial) {
   root_ = Node::create();
   scene->addChild(root_, 15);
@@ -223,6 +227,7 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
   Panel(root_, 0, 0, 960, 84, cream);
   Panel(root_, 0, 82, 960, 3, peach);
   for (int i = 0; i < 2; ++i) {
+    if (solo_ && i == 1) break;
     float x = i ? 645.f : 16.f;
     auto* badge = DrawNode::create();
     root_->addChild(badge);
@@ -238,6 +243,10 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
     score_[i] = Text(root_, " ", 23, x+152, 57, i ? blue : red, 0);
     hand_[i] = Text(root_, " ", 15, x+2, 29, brown, 0);
     message_[i] = Text(root_, " ", 14, x+2, 11, green, 0);
+  }
+  if (solo_) {
+    Text(root_, "单人模式", 18, 794, 56, green);
+    Text(root_, "F1 菜谱     F2 指南     P 暂停", 15, 794, 27, brown);
   }
   Box(root_, 326, 6, 308, 70, {255, 225, 170});
   team_ = Text(root_, " ", 28, 480, 53, red);
@@ -285,19 +294,19 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
   Text(tutorial_, "★", 21, 681, 439, orange);
   Box(tutorial_, 220, 378, 520, 42, biscuit);
   StarRow(tutorial_, 399, 0);
-  Controls(tutorial_, 350);
-  Text(tutorial_, "每局 150 秒      F1 菜谱      F2 指南      M 开关声音", 15, 480, 247, cocoa);
+  Controls(tutorial_, 350, solo_);
+  Text(tutorial_, std::string(solo_ ? "每局 180 秒" : "每局 150 秒") + "      F1 菜谱      F2 指南      M 开关声音", 15, 480, 247, cocoa);
   Button(tutorial_, "跳过  Esc", 355, 187, 180, peach, [this] { HandleKey(Key::KEY_ESCAPE); });
   Button(tutorial_, "开始营业  Enter", 585, 187, 210, kGold, [this] { HandleKey(Key::KEY_ENTER); });
 
   guide_ = Sheet(root_, 652, 526, "后厨指南");
   Box(guide_, 190, 405, 580, 145, biscuit);
   Text(guide_, "营业规则", 19, 480, 529, cocoa);
-  Text(guide_, "150 秒内按上方订单做菜，装盘后送到出餐口才计分。", 16, 480, 497, brown);
+  Text(guide_, std::string(solo_ ? "180" : "150") + " 秒内按上方订单做菜，装盘后送到出餐口才计分。", 16, 480, 497, brown);
   Text(guide_, "20 秒内连续出餐，第二单加 5 分，第三单起每单加 10 分。", 16, 480, 470, brown);
   StarRow(guide_, 432, 0);
   Box(guide_, 190, 271, 580, 122, {230, 241, 211});
-  Controls(guide_, 370);
+  Controls(guide_, 370, solo_);
   Text(guide_, "F1 菜谱     P 暂停 / 继续     R 重新开始游戏     F11 全屏", 15, 480, 287, brown);
   Box(guide_, 190, 179, 580, 77, {255, 222, 207});
   Text(guide_, "点右上角喇叭或按 M 开关声音，点 ＋ / － 每次调 20%。", 16, 480, 230, brown);
@@ -524,7 +533,7 @@ void RoundHud::Interaction(unsigned player, const std::string& message,
 
 void RoundHud::Reset() {
   StopCues();
-  for (unsigned i = 0; i < 2; ++i) {
+  for (unsigned i = 0; i < (solo_ ? 1u : 2u); ++i) {
     messageLeft_[i] = 0;
     message_[i]->setString(" ");
   }
@@ -655,7 +664,7 @@ void RoundHud::NextStar() {
   const int star = starsToShow_.front();
   starsToShow_.pop_front();
   starLeft_ = 1.6f;
-  const char* praise[] = {"", "开了个好头！", "配合越来越默契啦！", "你们是黄金搭档！"};
+  const char* praise[] = {"", "开了个好头！", solo_ ? "上菜越来越快啦！" : "配合越来越默契啦！", solo_ ? "今天你是金牌大厨！" : "你们是黄金搭档！"};
   Fit(starTitle_, std::string("解锁") + starNames[star] + "！", 254);
   Fit(starNote_, praise[star], 254);
   starPopup_->stopAllActions();
@@ -679,7 +688,7 @@ void RoundHud::TickFeedback(float seconds) {
   // 等开张铃落下再报第一批订单，避免两个声音挤在一起。
   if (openingLeft_ > 0 && (openingLeft_ -= seconds) <= 0) Play("new");
   if (bonusDelay_ > 0 && (bonusDelay_ -= seconds) <= 0) Play("bonus");
-  for (unsigned i = 0; i < 2; ++i) {
+  for (unsigned i = 0; i < (solo_ ? 1u : 2u); ++i) {
     if (messageLeft_[i] > 0 && (messageLeft_[i] -= seconds) <= 0)
       message_[i]->setString(" ");
   }
@@ -719,9 +728,9 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
       "20 秒内连续出餐，第二单 +5", 316);
   const int stars = RoundStars(static_cast<int>(hud.score));
   const std::string progress = stars == 3 ? "  三星" : " / " + std::to_string(kStarScores[stars]);
-  Fit(team_, "团队  " + std::to_string(hud.score) + progress, 284);
+  Fit(team_, (solo_ ? "得分  " : "团队  ") + std::to_string(hud.score) + progress, 284);
   Fit(bonus_, "累计连单奖 " + std::to_string(hud.bonusTotal) + " 分", 280);
-  for (int i = 0; i < 2; ++i)
+  for (int i = 0; i < (solo_ ? 1 : 2); ++i)
     Fit(score_[i], std::to_string(hud.playerPoints[i]) + " 分", 105);
   feedbackState_.Update(hud);
   const auto& delivery = hud.lastDelivery;
@@ -874,11 +883,18 @@ void RoundHud::Finish(const HudSnapshot& hud) {
   const auto next = stars < 3 ? "    距" + std::string(starNames[stars+1]) + "还差 " +
       std::to_string(kStarScores[stars] - total) + " 分" : "";
   outcome_->setColor(stars ? green : cocoa);
-  Fit(outcome_, "团队  " + std::to_string(total) + " 分" + next, 570);
+  Fit(outcome_, (solo_ ? "得分  " : "团队  ") + std::to_string(total) + " 分" + next, 570);
   Fit(breakdown_[0], "P1 贡献 " + std::to_string(hud.playerPoints[0]), 132);
   Fit(breakdown_[1], "P2 贡献 " + std::to_string(hud.playerPoints[1]), 132);
   Fit(breakdown_[2], "连单奖 " + std::to_string(hud.bonusTotal), 132);
   Fit(breakdown_[3], "合计 " + std::to_string(total), 132);
+  if (solo_) {
+    breakdown_[0]->setPositionX(390);
+    breakdown_[2]->setPositionX(570);
+    breakdown_[1]->setVisible(false);
+    breakdown_[3]->setVisible(false);
+    Fit(breakdown_[0], "菜品分 " + std::to_string(hud.playerPoints[0]), 156);
+  }
   Fit(stats_, "交付 " + std::to_string(served) + " 单    超时 " + std::to_string(expired) +
       " 单    最高 " + std::to_string(hud.bestStreak) + " 连单", 565);
   if (trial_) {

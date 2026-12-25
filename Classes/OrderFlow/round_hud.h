@@ -73,7 +73,7 @@ class RoundHud {
   std::function<void()> toggle_, restart_, leave_;
   std::string bestKey_;
   std::vector<Ticket> tickets_;
-  bool trial_, taught_, paused_ = false, finished_ = false, resumeAfterPage_ = false;
+  bool solo_, trial_, taught_, paused_ = false, finished_ = false, resumeAfterPage_ = false;
   OrderSounds sounds_;
   float openingLeft_ = 0;
   float bonusDelay_ = 0;

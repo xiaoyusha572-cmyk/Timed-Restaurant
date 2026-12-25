@@ -35,11 +35,11 @@ class TicketFeedback {
     score_ = hud.score;
     unsigned active = 0, expired = 0;
     delivered = 0;
-    bool urgent = false;
+    unsigned urgent = 0;
     for (const auto& order : hud.orders) {
       if (order.status == OrderStatus::Active) {
         ++active;
-        urgent |= TicketSeconds(order, hud) <= 15;
+        if (TicketSeconds(order, hud) <= 15) ++urgent;
       }
       if (order.status == OrderStatus::Expired) ++expired;
       if (order.status == OrderStatus::Served) ++delivered;
@@ -49,7 +49,7 @@ class TicketFeedback {
     consecutive_ = served || expired < expired_ ? 0 : consecutive_ + (expired - expired_);
     expired_ = expired;
     severalMissed = previous < 2 && consecutive_ >= 2;
-    const bool full = active == kMaxOrders && urgent;
+    const bool full = (active == kMaxOrders && urgent) || (active == kCounterSlots && urgent >= 2);
     backlog = full && !busy_ && !served && !missed;
     busy_ = full;
     if (served || missed) notices.clear();
@@ -71,7 +71,9 @@ class TicketFeedback {
         return order.status == OrderStatus::Active && order.recipe.id == old.recipe.id;
       });
     }), notices.end());
-    if (active + notices.size() > kMaxOrders) notices.resize(kMaxOrders - active);
+    // 补单后只留三张可做的卡，不再插入第四张旧单。
+    if (active >= kCounterSlots) notices.clear();
+    else if (active + notices.size() > kMaxOrders) notices.resize(kMaxOrders - active);
   }
 
   bool Shows(OrderId id) const {

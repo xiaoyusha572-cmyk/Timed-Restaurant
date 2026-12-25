@@ -140,6 +140,11 @@ bool OrderFlow::Start(const RoundConfig& config, ScoringMode mode) {
     }
 
     std::vector<Order> initialOrders;
+    if (!config.refillOrders.empty() &&
+        (!config.scheduledOrders.empty() || config.orders.size() > kCounterSlots)) return false;
+    for (const auto& seed : config.refillOrders) {
+        if (!FindRecipe(seed.recipeId) || !IsPositiveDuration(seed.timeLimit)) return false;
+    }
     initialOrders.reserve(config.orders.size());
     for (const auto& seed : config.orders) {
         const auto* recipe = FindRecipe(seed.recipeId);
@@ -169,6 +174,7 @@ bool OrderFlow::Start(const RoundConfig& config, ScoringMode mode) {
     elapsedSeconds_ = 0.0;
     clockError_ = 0.0;
     nextScheduledOrder_ = 0;
+    nextRefill_ = orders_.size();
     score_ = 0;
     playerPoints_ = {};
     lastDelivery_ = {DeliveryStatus::None, 0, 0, 0};
@@ -176,6 +182,7 @@ bool OrderFlow::Start(const RoundConfig& config, ScoringMode mode) {
     ClearStreak();
     bestStreak_ = 0;
     bonusTotal_ = 0;
+    OpenDueOrders();
     return true;
 }
 
@@ -260,6 +267,29 @@ std::size_t OrderFlow::ActiveCount() const {
 }
 
 void OrderFlow::OpenDueOrders() {
+    const auto& menu = config_.refillOrders;
+    while (!menu.empty() && ActiveCount() < kCounterSlots) {
+        // 先找没挂在上面的菜。临近打烊先发快菜，手上有半成品也能继续交。
+        const double left = config_.timeLimit - elapsedSeconds_;
+        std::size_t choice = 0;
+        std::pair<bool, double> best{};
+        for (std::size_t i = 0; i < menu.size(); ++i) {
+            const auto index = (nextRefill_ + i) % menu.size();
+            const auto* recipe = FindRecipe(menu[index].recipeId);
+            const bool duplicate = std::any_of(orders_.begin(), orders_.end(), [&](const Order& order) {
+                return order.status == OrderStatus::Active && order.recipe == recipe;
+            });
+            const auto cost = std::make_pair(duplicate,
+                recipe->minimumSeconds > left ? recipe->minimumSeconds : 0.0);
+            if (i == 0 || cost < best) {
+                best = cost;
+                choice = index;
+            }
+            if (!best.first && best.second == 0) break;
+        }
+        if (!AddOrder(menu[choice])) return;
+        nextRefill_ = (choice + 1) % menu.size();
+    }
     while (nextScheduledOrder_ < config_.scheduledOrders.size()) {
         const auto& entry = config_.scheduledOrders[nextScheduledOrder_];
         if (entry.opensAtSeconds > elapsedSeconds_ || ActiveCount() >= kMaxOrders) return;
@@ -274,7 +304,8 @@ void OrderFlow::OpenDueOrders() {
 
 // 局中新增的订单，从加入时开始单独倒计时。
 OrderId OrderFlow::AddOrder(const OrderSeed& seed) {
-    if (status_ != RoundStatus::Running || ActiveCount() >= kMaxOrders ||
+    const auto limit = config_.refillOrders.empty() ? kMaxOrders : kCounterSlots;
+    if (status_ != RoundStatus::Running || ActiveCount() >= limit ||
         !IsPositiveDuration(seed.timeLimit)) {
         return 0;
     }

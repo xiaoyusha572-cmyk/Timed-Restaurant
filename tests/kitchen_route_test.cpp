@@ -24,7 +24,11 @@ struct KitchenRoute {
     if (!map || !round.StartLevel(level) ||
         !RegisterKitchenStations(round.Stations(), rows))
       throw std::runtime_error("start");
-    control.Reset(*map);
+    control.Reset(*map, level.solo);
+    if (level.solo) {
+      control.Set(Player::Two, Action::Interact, true);
+      if (!control.TakeRequests().empty()) throw std::runtime_error("P2 active in solo");
+    }
   }
   void step(int frames) {
     for (int i = 0; i < frames && round.Status() == RoundStatus::Running; i++) {
@@ -183,14 +187,14 @@ struct KitchenRoute {
         h.bonusTotal != (night ? 5 : 15) ||
         RoundStars(static_cast<int>(h.score)) != 3)
       throw std::runtime_error("five-dish contributions, bonus or stars");
-    step(150 * 60);
+    step(180 * 60);
     if (round.Status() != RoundStatus::Finished ||
         round.GetHud().score != h.score || round.Advance(1) != 0)
       throw std::runtime_error("finish");
     if (!round.Restart()) throw std::runtime_error("restart");
     const auto fresh = round.GetHud();
     if (fresh.score || fresh.bonusTotal || fresh.bestStreak ||
-        fresh.playerPoints != PlayerPoints{} || fresh.remainingSeconds != 150 ||
+        fresh.playerPoints != PlayerPoints{} || fresh.remainingSeconds != (coop ? 150 : 180) ||
         fresh.orders.size() != 3)
       throw std::runtime_error("round did not reset");
   }
@@ -202,7 +206,9 @@ int main() {
   int bad = 0;
   for (auto& l : ReviewLevels())
     for (int c = 0; c < 2; ++c) {
-      KitchenRoute s(l);
+      auto level = l;
+      level.solo = c == 0;
+      KitchenRoute s(level);
       std::cout << l.id << " " << c + 1 << "P";
       try {
         s.run(std::string(l.id) == "corridors", c);

@@ -185,6 +185,7 @@ struct ReviewLevel {
   const char* id;
   const char* name;
   ReviewLayout layout;
+  bool solo = false;  // 只决定这局的玩法，不写进地图存档。
 };
 
 inline const std::array<ReviewLevel, 2>& ReviewLevels() {
