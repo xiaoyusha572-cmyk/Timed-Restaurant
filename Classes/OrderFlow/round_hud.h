@@ -50,6 +50,7 @@ class RoundHud {
   void ToggleMute();
   void Reset();
   void Finish(const HudSnapshot& hud);
+  void ShowResult(bool skip);
 
   cocos2d::Node *root_, *feedbackBox_, *rail_, *pause_, *book_, *tutorial_, *result_;
   cocos2d::Node *guide_, *volumeIcon_, *resultStars_, *burnHint_;
@@ -68,7 +69,7 @@ class RoundHud {
   float starLeft_ = 0;
   float resultDelay_ = 0;
   float messageLeft_[2]{};
-  cocos2d::Label *score_[2], *hand_[2], *message_[2], *keys_[2];
+  cocos2d::Label *score_[2], *hand_[2], *message_[2];
   std::function<void()> toggle_, restart_, leave_;
   std::string bestKey_;
   std::vector<Ticket> tickets_;

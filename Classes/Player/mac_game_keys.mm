@@ -16,7 +16,7 @@ struct Binding {
 };
 
 constexpr Binding kGameKeys[] = {
-    {kVK_ANSI_M, Key::KEY_M}, {kVK_ANSI_V, Key::KEY_V},
+    {kVK_ANSI_M, Key::KEY_M},
     {kVK_ANSI_A, Key::KEY_A}, {kVK_ANSI_D, Key::KEY_D},
     {kVK_ANSI_W, Key::KEY_W}, {kVK_ANSI_S, Key::KEY_S},
     {kVK_ANSI_E, Key::KEY_E}, {kVK_ANSI_P, Key::KEY_P},

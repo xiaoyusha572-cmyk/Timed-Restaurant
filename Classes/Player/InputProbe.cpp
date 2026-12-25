@@ -110,7 +110,6 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
   std::function<void(Player)> interact;
   std::function<void()> refresh_round;
   std::function<void()> restart_round;
-  std::function<void()> toggle_effects;
   const auto leave_round = [trial]() {
     auto* director = cocos2d::Director::getInstance();
     if (trial) director->popScene();
@@ -217,23 +216,10 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     auto* shortcuts = screen::Text(scene, trial ? "R  重新开始游戏    Esc  返回编辑"
                               : "R  重新开始游戏    Esc  返回选关",
                  15, 912, 100, screen::kMint, 1);
-    auto* feedback_controls = screen::Text(scene, " ", 15, 174, 100, screen::kPaper);
-    // 操作提示和声音都跟随同一个音量，按 M 与点击静音不会各响一次。
-    const auto show_settings = [station_view, feedback_controls]() {
-      SetText(feedback_controls, std::string("M 音效：") +
-          (station_view->Audio().IsMuted() ? "关" : "开") +
-          "   V 加工动画：" + (station_view->HasEffects() ? "开" : "关"));
-    };
-    hud->BindVolume([station_view, show_settings](int value) {
+    hud->BindVolume([station_view](int value) {
       station_view->Audio().SetVolume(value / 100.f);
       station_view->Audio().SetMuted(value == 0);
-      show_settings();
     });
-    toggle_effects = [station_view, show_settings, refresh_stations]() {
-      station_view->SetEffects(!station_view->HasEffects());
-      show_settings();
-      refresh_stations();
-    };
     auto* view = hud.get();
     refresh_round = [session, refresh_stations, view]() {
       refresh_stations();
@@ -297,7 +283,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
                       : nullptr;
     scene->schedule(
         [session, map, hints, refresh_round, trace, rows, redraw, warning, blocked,
-         notice, station_view, light, night, hud, feedback_controls, shortcuts](float seconds) {
+         notice, station_view, light, night, hud, shortcuts](float seconds) {
           const double effective_seconds = session->round.Advance(seconds);
           if (effective_seconds > 0) {
             session->light_time += static_cast<float>(effective_seconds);
@@ -369,7 +355,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
               const int id = map->StationAt(target);
               const int hand = session->hands.HeldItem(static_cast<Player>(i));
               const auto hint = ActionHint(food, id, hand);
-              (i == 0 ? feedback_controls : shortcuts)->setVisible(hint.empty());
+              if (i == 1) shortcuts->setVisible(hint.empty());
               SetText(hints[i], hint.empty() ? "" :
                       (i == 0 ? "P1  " : "P2  ") + hint);
               session->chefs[i]->Advance(before, position, directions[i],
@@ -384,11 +370,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
         "kitchen_round");
     refresh_round();
   }
-  auto set = [session, display, interact, show_motion, refresh_round, hud, toggle_effects](Key key, bool down) {
-    if (!down && toggle_effects && key == Key::KEY_V) {
-      toggle_effects();
-      return;
-    }
+  auto set = [session, display, interact, show_motion, refresh_round, hud](Key key, bool down) {
     if (hud && !down && hud->HandleKey(key)) return;
     if (show_motion && session->round.Status() != RoundStatus::Running) return;
     if (session->ApplyKey(key, down)) {

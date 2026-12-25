@@ -282,7 +282,7 @@ bool ShowItem(Node& art, const FoodStations& food, ItemId item, float size) {
 
 void DrawStation(DrawNode& draw, DrawNode& overlay, const StationSnapshot& s,
                  const FoodStations& food, bool has_art, bool idle_sign,
-                 double phase, bool extras, bool chopping, float plate_lift,
+                 double phase, bool chopping, float plate_lift,
                  bool bin_open, float plate_progress) {
   draw.clear();
   overlay.clear();
@@ -346,7 +346,6 @@ void DrawStation(DrawNode& draw, DrawNode& overlay, const StationSnapshot& s,
   } else if (s.item != kNoFoodItem) {
     StatusMark(overlay, {14, 13}, kAmber, 't');
   }
-  if (!extras) return;
   if (s.processing == ProcessingStage::Heating) {
     for (int i = 0; i < 4; ++i) {
       const float lift = static_cast<float>(std::fmod(phase * 2.2 + .23 * i, 1.0));
@@ -424,7 +423,7 @@ void StationFeedbackView::Refresh(const FoodStations& food,
       displayed_hands_[i] = hands[i];
     }
     const auto take_remaining = std::max(0.0, take_until_[i] - time_);
-    const float lift = effects_ ? static_cast<float>(-5.0 * take_remaining / kTakeSeconds) : 0;
+    const float lift = static_cast<float>(-5.0 * take_remaining / kTakeSeconds);
     carry_icons_[i]->setPositionY(lift);
     carry_art_[i]->setPositionY(lift);
     reject_icons_[i]->setVisible(time_ < reject_until_[i]);
@@ -464,10 +463,10 @@ void StationFeedbackView::Refresh(const FoodStations& food,
     }
     const bool chopping = time_ < view.chop_until;
     const auto plate_remaining = std::max(0.0, view.plate_until - time_);
-    const bool bin_open = effects_ && time_ < view.bin_until;
-    const auto plate_lift = effects_ ? static_cast<float>(
-        3.0 * std::sin(3.14159 * plate_remaining / kPlateSeconds)) : 0.f;
-    const float plate_progress = effects_ && plate_remaining > 0
+    const bool bin_open = time_ < view.bin_until;
+    const auto plate_lift = static_cast<float>(
+        3.0 * std::sin(3.14159 * plate_remaining / kPlateSeconds));
+    const float plate_progress = plate_remaining > 0
         ? static_cast<float>(1 - plate_remaining / kPlateSeconds) : 0.f;
     const auto* plate = food.GetPlate(station.item);
     const auto portions = plate ? plate->size() : 0u;
@@ -491,7 +490,7 @@ void StationFeedbackView::Refresh(const FoodStations& food,
     const bool idle_sign = sign && !view.uses_food_art && station.item == kNoFoodItem;
     if (sign) sign->setVisible(idle_sign);
     if (view.flame) {
-      const bool lit = effects_ && station.processing == ProcessingStage::Heating;
+      const bool lit = station.processing == ProcessingStage::Heating;
       view.flame->setVisible(lit);
       if (lit) {
         const float flicker = static_cast<float>(std::sin(time_ * 20));
@@ -499,15 +498,15 @@ void StationFeedbackView::Refresh(const FoodStations& food,
         view.flame->setPositionY(.8f + flicker);
       }
     }
-    const bool animated = effects_ && (chopping || station.processing == ProcessingStage::Heating ||
+    const bool animated = chopping || station.processing == ProcessingStage::Heating ||
         station.processing == ProcessingStage::Steaming || station.processing == ProcessingStage::Burned ||
         (station.kind == StationKind::Steamer && station.processing == ProcessingStage::Ready) ||
-        plate_remaining > 0 || bin_open);
+        plate_remaining > 0 || bin_open;
     if (changed_food ||
         view.progress != station.progress || view.burn_warning != station.burnWarning ||
         view.animated || animated) {
       DrawStation(*view.drawing, *view.effects, station, food, view.uses_food_art, idle_sign,
-                  time_, effects_, chopping, plate_lift, bin_open, plate_progress);
+                  time_, chopping, plate_lift, bin_open, plate_progress);
     }
     view.item = station.item;
     view.portions = portions;

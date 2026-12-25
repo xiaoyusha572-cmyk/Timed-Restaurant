@@ -233,8 +233,9 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
       badge->drawSolidCircle({x+22,56}, 19, 0, 24, Color4F(red));
     }
     Text(root_, i ? "P2" : "P1", 15, x+22, 56, Color3B::WHITE);
-    score_[i] = Text(root_, " ", 23, x+52, 57, i ? blue : red, 0);
-    keys_[i] = Text(root_, " ", 14, x+298, 58, brown, 1);
+    // 按键贴着玩家标记，右边给分数和加分动画留位置。
+    Text(root_, i ? "方向键 + /" : "WASD + E", 15, x+52, 56, brown, 0);
+    score_[i] = Text(root_, " ", 23, x+152, 57, i ? blue : red, 0);
     hand_[i] = Text(root_, " ", 15, x+2, 29, brown, 0);
     message_[i] = Text(root_, " ", 14, x+2, 11, green, 0);
   }
@@ -368,6 +369,10 @@ void RoundHud::ShowPage(Node* page, bool visible) {
 }
 
 bool RoundHud::HandleKey(Key key) {
+  if (finished_ && key == Key::KEY_ENTER) {
+    ShowResult(true);
+    return true;
+  }
   if (key == Key::KEY_M) {
     ToggleMute();
     return true;
@@ -549,7 +554,6 @@ void RoundHud::Reset() {
 
 void RoundHud::Hand(unsigned i, const std::string& held) {
   Fit(hand_[i], "手持  " + held, 295);
-  Fit(keys_[i], i ? "方向键 + /" : "WASD + E", 145);
 }
 
 RoundHud::Ticket RoundHud::CreateTicket(const HudOrder& order, float width) {
@@ -663,7 +667,7 @@ void RoundHud::NextStar() {
 
 void RoundHud::TickFeedback(float seconds) {
   if (paused_) return;
-  if (finished_) {
+  if (finished_ && result_->isVisible()) {
     if (resultDelay_ > 0 && (resultDelay_ -= seconds) <= 0) {
       resultStars_->setVisible(true);
       resultStars_->setScale(.72f);
@@ -682,6 +686,7 @@ void RoundHud::TickFeedback(float seconds) {
   if (rewardLeft_ > 0 && (rewardLeft_ -= seconds) <= 0) reward_->setVisible(false);
   if (starLeft_ > 0 && (starLeft_ -= seconds) <= 0) starPopup_->setVisible(false);
   if (rewardLeft_ <= 0 && starLeft_ <= 0) NextStar();
+  if (finished_ && rewardLeft_ <= 0 && starLeft_ <= 0) ShowResult(false);
 }
 
 void RoundHud::Refresh(const HudSnapshot& hud) {
@@ -734,7 +739,7 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
                ServingLine(feedbackState_.delivered, recipe.id), extra, true);
     for (int i = 0; i < 2; ++i)
       if (delivery.playerPoints[i])
-        Pop(rail_, "+" + std::to_string(delivery.playerPoints[i]), i ? 805.f : 168.f, 60, green);
+        Pop(rail_, "+" + std::to_string(delivery.playerPoints[i]), i ? 917.f : 288.f, 60, green);
     Pop(rail_, "+" + std::to_string(hud.score-lastScore_), 604, 52, red);
     lastScore_ = hud.score;
   }
@@ -742,8 +747,8 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
     feedbackBox_->setVisible(false);
     combo_->setVisible(false);
     rail_->setVisible(false);
-    // 压哨得分也要把刚解锁的星级看完，局内计时和操作已经停止。
-    if (starLeft_ <= 0 && starsToShow_.empty()) Finish(hud);
+    // 归零就记成绩，压哨亮星时直接返回也不会漏存。
+    Finish(hud);
     return;
   }
   if (feedbackState_.missed && !feedbackState_.served) {
@@ -825,14 +830,26 @@ void RoundHud::Refresh(const HudSnapshot& hud) {
   }
 }
 
+void RoundHud::ShowResult(bool skip) {
+  if (!result_->isVisible()) {
+    reward_->setVisible(false);
+    starPopup_->setVisible(false);
+    starsToShow_.clear();
+    StopCues();
+    Play("close");
+    result_->setVisible(true);
+  }
+  if (skip) {
+    resultDelay_ = 0;
+    resultStars_->stopAllActions();
+    resultStars_->setScale(1.f);
+    resultStars_->setVisible(true);
+  }
+}
+
 void RoundHud::Finish(const HudSnapshot& hud) {
   finished_ = true;
   burnHint_->setVisible(false);
-  reward_->setVisible(false);
-  StopCues();
-  Play("close");
-  result_->setVisible(true);
-  rail_->setVisible(false);
   const int total = static_cast<int>(hud.score);
   int served = 0, expired = 0;
   for (const auto& order : hud.orders) {
@@ -848,6 +865,7 @@ void RoundHud::Finish(const HudSnapshot& hud) {
   Fit(resultTitle_, stars ? "收获" + std::string(starNames[stars]) + "！" : "今天打烊啦！", 540);
   Fit(resultNote_, notes[stars], 570);
   resultStars_->setPosition(480, 501);
+  resultStars_->setScale(1.f);
   resultStars_->setVisible(stars == 0);
   for (int i = 0; i < 3; ++i)
     Text(resultStars_, i < stars ? "★" : "☆", 38, (i-1)*54.f, 0, i < stars ? orange : cocoa);
@@ -875,6 +893,7 @@ void RoundHud::Finish(const HudSnapshot& hud) {
     record_->setString(std::string(total > best ? "刷新本关纪录！  " : "本关最佳  ") +
                        std::to_string(std::max(best, total)) + " 分");
   }
+  if (rewardLeft_ <= 0 && starLeft_ <= 0 && starsToShow_.empty()) ShowResult(false);
 }
 }  // namespace screen
 }  // namespace kitchen

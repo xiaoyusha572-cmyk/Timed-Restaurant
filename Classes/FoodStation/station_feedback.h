@@ -61,8 +61,6 @@ class StationFeedbackView {
   void Reset();
 
   KitchenAudio& Audio() { return audio_; }
-  void SetEffects(bool enabled) { effects_ = enabled; }
-  bool HasEffects() const { return effects_; }
 
  private:
   struct StationArt {
@@ -92,7 +90,6 @@ class StationFeedbackView {
   std::unordered_map<StationId, StationArt> stations_;
   KitchenAudio audio_;
   double time_ = 0;
-  bool effects_ = true;
   bool move_warning_ = false;
 };
 }  // namespace kitchen
