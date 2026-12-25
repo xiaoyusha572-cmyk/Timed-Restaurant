@@ -76,6 +76,113 @@ void SetText(cocos2d::Label* label, const std::string& text) {
   if (label->getString() != text) label->setString(text);
 }
 
+void UpdateStoveFeedback(SessionState& session, StationFeedbackView& view,
+                         double effective_seconds, bool moved,
+                         cocos2d::Node* warning, cocos2d::Node* blocked,
+                         cocos2d::Label* notice) {
+  auto& food = session.round.Stations();
+  bool move_warning = false;
+  bool stove_blocked = false;
+  StationSnapshot stove{};
+  if (food.ReadStation(kStoveStation, stove)) {
+    const auto state = session.cue.Advance(
+        effective_seconds, moved, stove.relocation);
+    const bool visible = state != StoveCue::State::Hidden;
+    move_warning = state == StoveCue::State::Soon;
+    warning->setVisible(move_warning);
+    stove_blocked = state == StoveCue::State::Blocked;
+    blocked->setVisible(stove_blocked);
+    if (move_warning) {
+      const float wave = std::sin(session.light_time * 6.f);
+      warning->setScale(0.97f + 0.03f * wave);
+    }
+    notice->setVisible(visible);
+    if (visible)
+      SetText(notice, state == StoveCue::State::Blocked
+                          ? "! 炉位受阻，等待让开" : "! 烤炉即将移位");
+  }
+  view.Audio().SetRoundStatus(session.round.Status());
+  view.Advance(effective_seconds, moved, move_warning);
+  if (session.movement_cues.EnteredBlockedStove(stove_blocked)) {
+    view.Audio().PlayOneShot("player/blocked.wav", 0.67f);
+  }
+}
+
+void PlayMovementSound(SessionState& session, KitchenAudio& audio, MovementCues::Sound sound) {
+  using Sound = MovementCues::Sound;
+  switch (sound) {
+    case Sound::Step: {
+      static const char* steps[] = {"player/step.wav", "player/step2.wav",
+                                    "player/step3.wav", "player/step4.wav"};
+      audio.PlayOneShot(steps[session.next_step++ % 4], 0.80f);
+      break;
+    }
+    case Sound::Bump:
+      audio.PlayOneShot("player/bump.wav", 0.88f);
+      break;
+    case Sound::Wall:
+      audio.PlayOneShot("player/wall.wav", 0.81f);
+      break;
+    case Sound::None:
+      break;
+  }
+}
+
+void AdvancePlayers(SessionState& session, const KitchenMap& map, float dt,
+                    KitchenAudio& audio, cocos2d::Label* trace,
+                    const std::array<cocos2d::Label*, 2>& hints, cocos2d::Label* shortcuts) {
+  // Copy the old positions before Advance mutates the controls.
+  const auto players = session.controls.positions();
+  const auto directions = session.controls.Advance(map, dt);
+  const auto& next = session.controls.positions();
+  PlayMovementSound(session, audio, session.movement_cues.Advance(
+                               players, next, directions, dt));
+  for (unsigned i = 0; i < next.size(); ++i) {
+    const auto before = players[i];
+    const auto position = next[i];
+    if (trace && i == 0) {
+      const auto move = directions[0];
+      const char* state = move.x >= 0 ? "无左移输入"
+                          : position.x < before.x ? "向左移动"
+                                                 : "左侧受阻";
+      SetText(trace, std::string(state) + "  x=" +
+                         std::to_string(std::lround(position.x)) +
+                         " y=" + std::to_string(std::lround(position.y)));
+    }
+    const auto facing = session.controls.facing(i);
+    const auto target = HighlightCell(map, position, facing);
+    const int id = map.StationAt(target);
+    const int hand = session.hands.HeldItem(static_cast<Player>(i));
+    const auto hint = ActionHint(session.round.Stations(), id, hand);
+    if (i == 1) shortcuts->setVisible(hint.empty());
+    SetText(hints[i], hint.empty() ? "" :
+            (i == 0 ? "P1  " : "P2  ") + hint);
+    session.chefs[i]->Advance(before, position, directions[i],
+                                facing, target, dt);
+  }
+}
+
+void InstallInputListeners(cocos2d::Scene* scene, bool show_motion,
+                           const std::shared_ptr<SessionState>& session,
+                           const std::function<void(Key, bool)>& set) {
+#if CC_TARGET_PLATFORM == CC_PLATFORM_MAC
+  if (show_motion) {
+    InstallGameKeys(scene, set, [session]() { session->controls.Clear(); });
+  }
+#endif
+#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32 || CC_TARGET_PLATFORM == CC_PLATFORM_MAC
+  auto* lost = cocos2d::EventListenerCustom::create(
+      cocos2d::GLViewImpl::EVENT_WINDOW_UNFOCUSED,
+      [session](cocos2d::EventCustom*) { session->controls.Clear(); });
+  scene->getEventDispatcher()->addEventListenerWithSceneGraphPriority(lost, scene);
+#endif
+  auto keys = cocos2d::EventListenerKeyboard::create();
+  keys->onKeyPressed = [set](Key k, cocos2d::Event*) { set(k, true); };
+  keys->onKeyReleased = [set](Key k, cocos2d::Event*) { set(k, false); };
+  scene->getEventDispatcher()->addEventListenerWithSceneGraphPriority(keys,
+                                                                      scene);
+}
+
 }  // namespace
 
 void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
@@ -232,11 +339,12 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       }
     };
     restart_round = [session, place_players, rows, map, selected, redraw, station_view]() {
-      if (!session->round.Restart()) return;
+      auto initial_map = LoadReviewLayout(selected.layout);
+      if (!initial_map || !session->round.Restart()) return;
       station_view->Reset();
       session->cue = StoveCue{};
       *rows = selected.layout;
-      *map = *LoadReviewLayout(*rows);
+      *map = *initial_map;
       redraw();
       session->hands.Reset();
       place_players();
@@ -288,79 +396,13 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
           if (effective_seconds > 0) {
             session->light_time += static_cast<float>(effective_seconds);
             DrawWindowLight(light, night, session->light_time);
-            const auto players = session->controls.positions();
-            auto& food = session->round.Stations();
-            const bool moved = UpdateStove(food, *map, *rows, players);
-            bool move_warning = false;
-            bool stove_blocked = false;
+            const bool moved = UpdateStove(session->round.Stations(), *map, *rows,
+                                           session->controls.positions());
             if (moved) redraw();
-            StationSnapshot stove{};
-            if (food.ReadStation(kStoveStation, stove)) {
-              const auto state = session->cue.Advance(
-                  effective_seconds, moved, stove.relocation);
-              const bool visible = state != StoveCue::State::Hidden;
-              move_warning = state == StoveCue::State::Soon;
-              warning->setVisible(move_warning);
-              stove_blocked = state == StoveCue::State::Blocked;
-              blocked->setVisible(stove_blocked);
-              if (move_warning) {
-                const float wave = std::sin(session->light_time * 6.f);
-                warning->setScale(0.97f + 0.03f * wave);
-              }
-              notice->setVisible(visible);
-              if (visible)
-                SetText(notice, state == StoveCue::State::Blocked
-                                    ? "! 炉位受阻，等待让开" : "! 烤炉即将移位");
-            }
-            station_view->Audio().SetRoundStatus(session->round.Status());
-            station_view->Advance(effective_seconds, moved, move_warning);
-            if (session->movement_cues.EnteredBlockedStove(stove_blocked)) {
-              station_view->Audio().PlayOneShot("player/blocked.wav", 0.67f);
-            }
-            const float dt = static_cast<float>(effective_seconds);
-            const auto directions = session->controls.Advance(*map, dt);
-            const auto& next = session->controls.positions();
-            using Sound = MovementCues::Sound;
-            switch (session->movement_cues.Advance(players, next, directions, dt)) {
-              case Sound::Step: {
-                // 按实际走过的距离交替放四步，停下和顶墙时不放。
-                static const char* steps[] = {"player/step.wav", "player/step2.wav",
-                                              "player/step3.wav", "player/step4.wav"};
-                station_view->Audio().PlayOneShot(steps[session->next_step++ % 4], 0.80f);
-                break;
-              }
-              case Sound::Bump:
-                station_view->Audio().PlayOneShot("player/bump.wav", 0.88f);
-                break;
-              case Sound::Wall:
-                station_view->Audio().PlayOneShot("player/wall.wav", 0.81f);
-                break;
-              case Sound::None:
-                break;
-            }
-            for (unsigned i = 0; i < next.size(); ++i) {
-              const auto before = players[i];
-              const auto position = next[i];
-              if (trace && i == 0) {
-                const auto move = directions[0];
-                const char* state = move.x >= 0 ? "无左移输入"
-                                    : position.x < before.x ? "向左移动"
-                                                           : "左侧受阻";
-                SetText(trace, std::string(state) + "  x=" +
-                                   std::to_string(std::lround(position.x)) +
-                                   " y=" + std::to_string(std::lround(position.y)));
-              }
-              const auto facing = session->controls.facing(i);
-              const auto target = HighlightCell(*map, position, facing);
-              const int id = map->StationAt(target);
-              const int hand = session->hands.HeldItem(static_cast<Player>(i));
-              const auto hint = ActionHint(food, id, hand);
-              if (i == 1) shortcuts->setVisible(hint.empty());
-              SetText(hints[i], hint.empty() ? "" :
-                      (i == 0 ? "P1  " : "P2  ") + hint);
-              session->chefs[i]->Advance(before, position, directions[i],
-                                          facing, target, dt);
-            }
+            UpdateStoveFeedback(*session, *station_view, effective_seconds,
+                                moved, warning, blocked, notice);
+            AdvancePlayers(*session, *map, static_cast<float>(effective_seconds),
+                           station_view->Audio(), trace, hints, shortcuts);
           }
           session->controls.SetPaused(session->round.Status() != RoundStatus::Running);
           refresh_round();
@@ -382,22 +424,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     }
     display();
   };
-#if CC_TARGET_PLATFORM == CC_PLATFORM_MAC
-  if (show_motion) {
-    InstallGameKeys(scene, set, [session]() { session->controls.Clear(); });
-  }
-#endif
-#if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32 || CC_TARGET_PLATFORM == CC_PLATFORM_MAC
-  auto* lost = cocos2d::EventListenerCustom::create(
-      cocos2d::GLViewImpl::EVENT_WINDOW_UNFOCUSED,
-      [session](cocos2d::EventCustom*) { session->controls.Clear(); });
-  scene->getEventDispatcher()->addEventListenerWithSceneGraphPriority(lost, scene);
-#endif
-  auto keys = cocos2d::EventListenerKeyboard::create();
-  keys->onKeyPressed = [set](Key k, cocos2d::Event*) { set(k, true); };
-  keys->onKeyReleased = [set](Key k, cocos2d::Event*) { set(k, false); };
-  scene->getEventDispatcher()->addEventListenerWithSceneGraphPriority(keys,
-                                                                      scene);
+  InstallInputListeners(scene, show_motion, session, set);
   display();
 }
 }  // namespace kitchen
