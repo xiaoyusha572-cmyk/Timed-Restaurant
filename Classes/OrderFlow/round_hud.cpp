@@ -49,6 +49,82 @@ Node* Sheet(Node* root, float w, float h, const std::string& title, float titleS
   return veil;
 }
 
+void ChefPortrait(Node* parent, bool second, float x, float y, float size) {
+  auto* texture = Director::getInstance()->getTextureCache()->addImage("atelier/portraits.png");
+  if (!texture) return;
+  const auto sheet = texture->getContentSize();
+  const float w = sheet.width / 3, h = sheet.height / 2;
+  auto* chef = Sprite::createWithTexture(texture, Rect(0, second ? h : 0, w, h));
+  chef->setPosition(x, y);
+  chef->setScale(size / w, size / h);
+  parent->addChild(chef, 2);
+}
+
+Label* Emphasis(Node* parent, const std::string& value, float size, float x, float y,
+                const Color3B& color) {
+  auto* text = Text(parent, value, size, x, y, color);
+  text->enableBold();
+  return text;
+}
+
+// 三个弹窗共用一块店招，暂停时缩短面板，给四个按钮留够位置。
+Node* ShopPanel(Node* root, bool compact, bool night, const std::string& title,
+                Label** heading = nullptr) {
+  auto* pane = LayerColor::create(Color4B(45, 21, 19, 157), 960, 720);
+  root->addChild(pane, 30);
+  pane->setVisible(false);
+  const float w = compact ? 514.f : 636.f, h = compact ? 234.f : 454.f;
+  const float left = 480 - w/2, bottom = 360 - h/2, top = bottom + h;
+  const Color3B trim = night ? Color3B(67,46,71) : cocoa;
+  Box(pane, left-6, bottom-12, w+12, h+14, trim, 24);
+  Box(pane, left-3, bottom-4, w+6, h+7, {193,120,72}, 22);
+  Box(pane, left, bottom, w, h, {255,246,222}, 20);
+  auto* edge = DrawNode::create();
+  pane->addChild(edge);
+  for (float side : {-1.f, 1.f}) {
+    for (float y : {bottom+16, top-16}) {
+      const float x = 480 + side*(w/2-16);
+      edge->drawDot({x,y}, 3, Color4F(orange));
+      edge->drawDot({x,y+1}, 2, Color4F(kGold));
+    }
+    for (int i = 0; i < (compact ? 6 : 9); ++i) {
+      const float x = 480 + side*(147+i*16);
+      const Color4F tint(i%2 ? Color3B(255,213,172) : Color3B(230,139,109));
+      edge->drawSolidRect({x-8,top-12}, {x+8,top}, tint);
+      edge->drawSolidCircle({x,top-12}, 8, 0, 16, tint);
+    }
+    Text(pane, "★", 18, 480+side*102, top-6, kGold);
+  }
+  Box(pane, 347, top-39, 266, 62, trim, 15);
+  Box(pane, 350, top-34, 260, 56, {225,155,80}, 13);
+  Box(pane, 353, top-31, 254, 50, trim, 11);
+  auto* label = Emphasis(pane, title, 26, 480, top-5, cream);
+  if (heading) *heading = label;
+  return pane;
+}
+
+void Cutlery(Node* pane) {
+  auto* pen = DrawNode::create();
+  pane->addChild(pen, 1);
+  const Color4F copper(0.72f,.36f,.16f,1.f), gold(.91f,.65f,.33f,1.f);
+  for (float side : {-1.f, 1.f}) {
+    const float x = 480+side*170;
+    auto line = [&](float u, float v, float a, float b) {
+      pen->drawSegment({x+side*u,423+v}, {x+side*a,423+b}, 1.45f, copper);
+    };
+    line(-10,-12,6,5);
+    line(10,-12,-7,5);
+    for (float d : {-3.f,0.f,3.f}) line(5+d,4-d,12+d,11-d);
+    line(2,7,8,1);
+    for (int j = -2; j <= 2; ++j)
+      pen->drawDot({x+side*(-9+j*.9f),431-j*.9f}, 4.6f, copper);
+    for (float i : {-1.f,1.f}) {
+      pen->drawSegment({x+22*i,423}, {x+47*i,423}, .8f, gold);
+      pen->drawDot({x+52*i,423}, 1.6f, copper);
+    }
+  }
+}
+
 void StarRow(Node* parent, float y, int earned) {
   for (int i = 1; i <= 3; ++i) {
     const float x = 480 + (i - 2) * 168.f;
@@ -186,7 +262,7 @@ void DrawLevelRecord(Node* card, const ReviewLevel& level, Color3B accent) {
   const int best = UserDefault::getInstance()->getIntegerForKey(key.c_str(), 0);
   const auto record = best ? "最佳 " + std::to_string(best) + " 分 · " +
       std::to_string(RoundStars(best)) + " 星" : "暂无记录";
-  Text(card, record, 14, 216, 148, accent);
+  Text(card, record, 14, 408, 148, accent, 1.f);
 }
 
 RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
@@ -287,17 +363,30 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
   Box(starPopup_, -140, -30, 280, 62, kGold, 16);
   starTitle_ = Text(starPopup_, " ", 22, 0, 13, brown);
   starNote_ = Text(starPopup_, " ", 16, 0, -13, cocoa);
-  tutorial_ = Sheet(root_, 650, 458, "开张啦！", 35);
-  Text(tutorial_, "准备好展示你的厨艺了吗？", 18, 480, 505, green);
-  Text(tutorial_, "按上方制作流程做菜，完成后将餐盘送到出餐口。", 18, 480, 468, brown);
-  Text(tutorial_, "出餐越多，得分越高哦～！达标即可点亮相应的星星", 17, 466, 439, brown);
-  Text(tutorial_, "★", 21, 681, 439, orange);
-  Box(tutorial_, 220, 378, 520, 42, biscuit);
-  StarRow(tutorial_, 399, 0);
-  Controls(tutorial_, 350, solo_);
-  Text(tutorial_, std::string(solo_ ? "每局 180 秒" : "每局 150 秒") + "      F1 菜谱      F2 指南      M 开关声音", 15, 480, 247, cocoa);
-  Button(tutorial_, "跳过  Esc", 355, 187, 180, peach, [this] { HandleKey(Key::KEY_ESCAPE); });
-  Button(tutorial_, "开始营业  Enter", 585, 187, 210, kGold, [this] { HandleKey(Key::KEY_ENTER); });
+  const bool night = std::string(level.id) == "corridors";
+  tutorial_ = ShopPanel(root_, false, night, "开张啦！");
+  Box(tutorial_, 199, 421, 562, 114, {255,225,158}, 16);
+  constexpr float ruleSize = 30;
+  Emphasis(tutorial_, "按上方制作流程做菜", ruleSize, 480, 501, cocoa);
+  Emphasis(tutorial_, "完成后将餐盘送到出餐口", ruleSize, 480, 456, cocoa);
+  Text(tutorial_, "出餐越多，得分越高哦～达标即可点亮星星！", 16, 480, 396, green);
+  for (int i = 0; i < 3; ++i) {
+    const float x = 480+(i-1)*163.f;
+    for (int j = 0; j <= i; ++j)
+      Text(tutorial_, "★", 22, x-36+(j-i*.5f)*18, 359, orange);
+    Emphasis(tutorial_, std::to_string(kStarScores[i]) + " 分", 18, x+22, 359, cocoa);
+  }
+  Panel(tutorial_, 218, 331, 524, 1, {224,184,131});
+  for (int i = 0; i < (solo_ ? 1 : 2); ++i) {
+    const float x = solo_ ? 465.f : (i ? 612.f : 342.f);
+    ChefPortrait(tutorial_, i == 1, x-90, 291, 63);
+    Text(tutorial_, i ? "P2：方向键移动    / 交互" : "P1：WASD 移动    E 交互",
+         15, x+33, 291, i ? blue : red);
+  }
+  Text(tutorial_, std::string(solo_ ? "每局 180 秒" : "每局 150 秒") +
+       "     F1 菜谱     F2 指南     M 开关声音", 15, 480, 241, cocoa);
+  Button(tutorial_, "跳过  Esc", 360, 186, 192, peach, [this] { HandleKey(Key::KEY_ESCAPE); });
+  Button(tutorial_, "开始营业  Enter", 596, 186, 216, kGold, [this] { HandleKey(Key::KEY_ENTER); });
 
   guide_ = Sheet(root_, 652, 526, "后厨指南");
   Box(guide_, 190, 405, 580, 145, biscuit);
@@ -314,9 +403,10 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
   Button(guide_, "返回  F2 / Esc", 480, 134, 200, kGold, [this] { ShowPage(guide_, false); });
   DrawVolume();
 
-  pause_ = Sheet(root_, 540, 228, "已暂停");
-  Button(pause_, "继续游戏  P", 363, 367, 210, kGold, [this] { HandleKey(Key::KEY_P); });
-  Button(pause_, "菜谱速查  F1", 597, 367, 210, kMint, [this] { ShowPage(book_, true); });
+  pause_ = ShopPanel(root_, true, night, "已暂停");
+  Cutlery(pause_);
+  Button(pause_, "继续游戏  P", 366, 374, 208, kGold, [this] { HandleKey(Key::KEY_P); });
+  Button(pause_, "菜谱速查  F1", 594, 374, 208, kMint, [this] { ShowPage(book_, true); });
 
   book_ = Sheet(root_, 804, 610, "今日菜谱");
   float y = 566;
@@ -338,22 +428,33 @@ RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
   Text(book_, "每份装盘 4 分，出餐 2 分。20 秒内连单，第二单加 5 分，第三单起每单加 10 分。", 16, 480, 147, brown);
   Button(book_, "返回  F1 / Esc", 480, 93, 224, kGold, [this] { ShowPage(book_, false); });
 
-  result_ = Sheet(root_, 650, 466, "");
-  resultTitle_ = Text(result_, " ", 30, 480, 548, cocoa);
+  result_ = ShopPanel(root_, false, night, " ", &resultTitle_);
   resultStars_ = Node::create();
   result_->addChild(resultStars_, 2);
-  resultNote_ = Text(result_, " ", 17, 480, 455, green);
-  outcome_ = Text(result_, " ", 23, 480, 411, red);
-  const Color3B colors[] = {red, blue, cocoa, green};
-  for (int i = 0; i < 4; ++i)
-    breakdown_[i] = Text(result_, " ", 20, 270 + 140.f * i, 369, colors[i]);
-  stats_ = Text(result_, " ", 17, 480, 325, green);
-  record_ = Text(result_, " ", 17, 480, 282, brown);
+  resultNote_ = Text(result_, " ", 16, 480, 442, green);
+  for (int i = 0; i < 3; ++i)
+    stats_[i] = Text(result_, " ", 18, 307 + 173.f*i, 394, cocoa);
+  for (float x : {393.f, 567.f}) Panel(result_, x, 386, 1, 18, {209,169,111});
+  Box(result_, 209, 294, 542, 71, {255,224,157}, 13);
+  record_ = Node::create();
+  result_->addChild(record_, 1);
+  record_->setPosition(385, 329);
+  Box(record_, -56, -16, 112, 33, red, 10);
+  Emphasis(record_, trial ? "试玩不存分" : "刷新纪录！", 17, 0, 0, cream);
+  outcome_ = Emphasis(result_, " ", 29, 480, 329, cocoa);
+  ChefPortrait(result_, false, solo_ ? 323.f : 253.f, 254, 58);
+  if (!solo_) ChefPortrait(result_, true, 436, 254, 58);
+  breakdown_[0] = Text(result_, " ", 17, solo_ ? 400.f : 327.f, 254, red);
+  if (!solo_) breakdown_[1] = Text(result_, " ", 17, 510, 254, blue);
+  breakdown_[2] = Text(result_, " ", 17, solo_ ? 580.f : 668.f, 254, cocoa);
   for (Node* sheet : {pause_, result_}) {
-    const float row = sheet == pause_ ? 300.f : 200.f;
-    Button(sheet, "重新开始游戏  R", 363, row, 210, peach, [this] { HandleKey(Key::KEY_R); });
-    Button(sheet, trial ? "返回编辑  Esc" : "返回选关  Esc", 597, row, 210, kMint,
-           [this] { HandleKey(Key::KEY_ESCAPE); });
+    const bool compact = sheet == pause_;
+    const float row = compact ? 301.f : 184.f;
+    const float width = compact ? 208.f : 214.f;
+    Button(sheet, "重新开始游戏  R", compact ? 366.f : 360.f, row, width, peach,
+           [this] { HandleKey(Key::KEY_R); });
+    Button(sheet, trial ? "返回编辑  Esc" : "返回选关  Esc", compact ? 594.f : 600.f,
+           row, width, kMint, [this] { HandleKey(Key::KEY_ESCAPE); });
   }
 }
 
@@ -867,11 +968,11 @@ void RoundHud::Finish(const HudSnapshot& hud) {
   }
   const int stars = RoundStars(total);
   const char* notes[] = {
-      "下次一起点亮第一颗星吧！",
+      "下次再来点亮第一颗星吧！",
       "今天顺利开张，客人吃得很开心！",
       "上菜又快又稳，店里好热闹，今天收成不错呀！",
       "好评满堂，座无虚席！今天真是盈利满满！"};
-  Fit(resultTitle_, stars ? "收获" + std::string(starNames[stars]) + "！" : "今天打烊啦！", 540);
+  Fit(resultTitle_, stars ? "收获" + std::string(starNames[stars]) + "！" : "今天打烊啦！", 172);
   Fit(resultNote_, notes[stars], 570);
   resultStars_->setPosition(480, 501);
   resultStars_->setScale(1.f);
@@ -880,35 +981,25 @@ void RoundHud::Finish(const HudSnapshot& hud) {
     Text(resultStars_, i < stars ? "★" : "☆", 38, (i-1)*54.f, 0, i < stars ? orange : cocoa);
   // 打烊铃结束后整排一起亮，只响一次。
   resultDelay_ = stars ? 2.f : 0;
-  const auto next = stars < 3 ? "    距" + std::string(starNames[stars+1]) + "还差 " +
-      std::to_string(kStarScores[stars] - total) + " 分" : "";
-  outcome_->setColor(stars ? green : cocoa);
-  Fit(outcome_, (solo_ ? "得分  " : "团队  ") + std::to_string(total) + " 分" + next, 570);
-  Fit(breakdown_[0], "P1 贡献 " + std::to_string(hud.playerPoints[0]), 132);
-  Fit(breakdown_[1], "P2 贡献 " + std::to_string(hud.playerPoints[1]), 132);
-  Fit(breakdown_[2], "连单奖 " + std::to_string(hud.bonusTotal), 132);
-  Fit(breakdown_[3], "合计 " + std::to_string(total), 132);
-  if (solo_) {
-    breakdown_[0]->setPositionX(390);
-    breakdown_[2]->setPositionX(570);
-    breakdown_[1]->setVisible(false);
-    breakdown_[3]->setVisible(false);
-    Fit(breakdown_[0], "菜品分 " + std::to_string(hud.playerPoints[0]), 156);
-  }
-  Fit(stats_, "交付 " + std::to_string(served) + " 单    超时 " + std::to_string(expired) +
-      " 单    最高 " + std::to_string(hud.bestStreak) + " 连单", 565);
-  if (trial_) {
-    record_->setString("编辑器试玩 · 不计入本机最佳");
-  } else {
+  // 试玩不写纪录，只有超过本模式的最佳成绩才亮出标记。
+  bool showBadge = trial_;
+  if (!trial_) {
     auto* prefs = UserDefault::getInstance();
-    const int best = prefs->getIntegerForKey(bestKey_.c_str(), 0);
-    if (total > best) {
+    if (total > prefs->getIntegerForKey(bestKey_.c_str(), 0)) {
       prefs->setIntegerForKey(bestKey_.c_str(), total);
       prefs->flush();
+      showBadge = true;
     }
-    record_->setString(std::string(total > best ? "刷新本关纪录！  " : "本关最佳  ") +
-                       std::to_string(std::max(best, total)) + " 分");
   }
+  record_->setVisible(showBadge);
+  outcome_->setPositionX(showBadge ? 548.f : 480.f);
+  Fit(outcome_, (solo_ ? "得分 " : "团队 ") + std::to_string(total) + " 分", 258);
+  Fit(stats_[0], "交付 " + std::to_string(served) + " 单", 158);
+  Fit(stats_[1], "超时 " + std::to_string(expired) + " 单", 158);
+  Fit(stats_[2], "最高 " + std::to_string(hud.bestStreak) + " 连单", 158);
+  Fit(breakdown_[0], (solo_ ? "菜品分 " : "P1：贡献 ") + std::to_string(hud.playerPoints[0]), 128);
+  if (!solo_) Fit(breakdown_[1], "P2：贡献 " + std::to_string(hud.playerPoints[1]), 128);
+  Fit(breakdown_[2], "连单奖 " + std::to_string(hud.bonusTotal) + " 分", 140);
   if (rewardLeft_ <= 0 && starLeft_ <= 0 && starsToShow_.empty()) ShowResult(false);
 }
 }  // namespace screen

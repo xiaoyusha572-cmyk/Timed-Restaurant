@@ -56,12 +56,13 @@ class RoundHud {
   cocos2d::Node *guide_, *volumeIcon_, *resultStars_, *burnHint_;
   cocos2d::MenuItem *pauseButton_, *bookButton_, *guideButton_;
   cocos2d::Label *resultTitle_, *resultNote_;
-  cocos2d::Label *timer_, *combo_, *team_, *bonus_, *feedback_, *outcome_, *stats_, *record_;
+  cocos2d::Label *timer_, *combo_, *team_, *bonus_, *feedback_, *outcome_, *stats_[3];
+  cocos2d::Node* record_;
   cocos2d::Node* reward_;
   cocos2d::Label *rewardText_, *rewardLine_, *rewardExtra_;
   cocos2d::Node *shortNotice_, *longNotice_;
   float rewardLeft_ = 0;
-  cocos2d::Label* breakdown_[4];
+  cocos2d::Label* breakdown_[3]{};
   TicketFeedback feedbackState_;
   std::deque<int> starsToShow_;
   cocos2d::Node* starPopup_;
