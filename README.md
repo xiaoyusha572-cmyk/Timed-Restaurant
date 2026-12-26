@@ -130,3 +130,5 @@ open ../build-kitchen-mac/bin/KitchenGame/KitchenGame.app
 | 王靖仪· 订单与流程 | 单双人模式、菜谱与订单、贡献计分、回合与结算、选关和编辑器界面、程序整合与打包 |
 
 [素材与许可](docs/ASSET_CREDITS.md)列出了引擎、音乐和音效来源。[Windows 验收步骤](docs/B_WINDOWS_REVIEW.md)包括解压运行和工位复测。团队协作与代码审查方式见[贡献指南](CONTRIBUTING.md)。
+
+开发记录见[来源与 AI 使用说明](docs/SOURCES_AND_AI.md)和 [B 模块 AI 辅助摘要](docs/B_AI_SUMMARY.md)。
