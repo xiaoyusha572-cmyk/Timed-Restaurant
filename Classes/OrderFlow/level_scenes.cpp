@@ -105,8 +105,12 @@ cocos2d::Scene* CreateLevelMenu(bool solo) {
   using namespace screen;
   auto* scene = Background();
   DrawMenuBackdrop(scene);
-  Text(scene, "限 时 餐 厅", 39, 481, 618, Color3B(87, 35, 19));
-  Text(scene, "限 时 餐 厅", 39, 480, 621, kPaper);
+  auto* title = Label::createWithSystemFont("Timed Restaurant", "Georgia", 39);
+  title->setPosition(480, 630);
+  title->setColor(Color3B(255, 226, 159));
+  title->enableShadow(Color4B(83, 34, 20, 245), {1.5f, -2.f}, 1);
+  scene->addChild(title, 1);
+  Text(scene, "限时餐厅", 19, 480, 599, kPaper);
 #if (CC_TARGET_PLATFORM == CC_PLATFORM_WIN32) || (CC_TARGET_PLATFORM == CC_PLATFORM_MAC) || (CC_TARGET_PLATFORM == CC_PLATFORM_LINUX)
   Button(scene, "全屏 / 窗口", 881, 464, 116, kMint, []() {
     Director::getInstance()->getEventDispatcher()->dispatchCustomEvent(

@@ -1,5 +1,6 @@
 #include "Map/layout_view.h"
 
+#include "FoodStation/station_feedback.h"
 #include "OrderFlow/level_scenes.h"
 
 namespace kitchen {
@@ -302,6 +303,12 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
         continue;
       }
       const float side = tile * 0.95f;
+      if (IsSupplyMarker(symbol) &&
+          DrawSupplyArt(*board, id, c + Vec2(0, side * .14f), side * .66f)) {
+        Text(board, mini ? std::to_string(id) : TileTitle(symbol),
+             mini ? 10 : (id == 3 ? 13 : 15), c.x, c.y - side * .27f, kInk);
+        continue;
+      }
       const bool drawn = Art(board, "atelier/signs.png", c, {side, side},
                              11, 1, id == kSecondPlatingId ? 8 : id - 1) != nullptr;
       Text(board, mini ? std::to_string(id) : TileTitle(symbol),

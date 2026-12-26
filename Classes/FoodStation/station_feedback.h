@@ -13,10 +13,17 @@ namespace cocos2d {
 class DrawNode;
 class Node;
 class Sprite;
+class Vec2;
 }
 
 namespace kitchen {
 struct StationActionFeedback;
+
+// 选关、地图编辑器和局内显示共用正式食材图集。
+bool DrawSupplyArt(cocos2d::Node& parent, StationId id,
+                   const cocos2d::Vec2& position, float size);
+bool DrawDishArt(cocos2d::Node& parent, const Recipe& recipe,
+                 const cocos2d::Vec2& position, float size);
 
 // Each scene owns its sounds. Interface cues can still play while paused.
 class KitchenAudio {

@@ -236,27 +236,16 @@ bool ShowIngredient(Node& parent, const PlateIngredient& item, Vec2 position,
   return sprite != nullptr;
 }
 
-// 成品图只对应画面，不改变订单识别或分账。当前 A 分支仍可先验素材。
-int PlateTile(const Plate& plate) {
-  const auto has = [&plate](Ingredient ingredient, std::initializer_list<Step> steps) {
-    return std::any_of(plate.begin(), plate.end(), [&](const PlateIngredient& part) {
-      return part.ingredient == ingredient && part.state == IngredientState::Prepared &&
-             part.steps.size() == steps.size() &&
-             std::equal(part.steps.begin(), part.steps.end(), steps.begin());
-    });
+// 指定菜谱在成品图集中的格号，由持物和订单共用。
+int DishTile(const std::string& recipeId) {
+  constexpr const char* recipes[] = {
+    "honey-ribs", "garlic-eggplant", "steamed-kabocha",
+    "eggplant-ribs", "century-cucumber"
   };
-  if (plate.size() == 1) {
-    if (has(Ingredient::Ribs, {Step::Heat})) return 0;
-    if (has(Ingredient::Eggplant, {Step::Chop, Step::Heat})) return 1;
-    if (has(Ingredient::Kabocha, {Step::Chop, Step::Steam})) return 2;
+  for (int i = 0; i < 5; ++i) {
+    if (recipeId == recipes[i]) return i;
   }
-  if (plate.size() == 2) {
-    if (has(Ingredient::Eggplant, {Step::Chop, Step::Steam}) &&
-        has(Ingredient::Ribs, {Step::Steam})) return 3;
-    if (has(Ingredient::CenturyEgg, {Step::Chop}) &&
-        has(Ingredient::Cucumber, {Step::Chop})) return 4;
-  }
-  return 5;
+  return -1;
 }
 
 bool ShowItem(Node& art, const FoodStations& food, ItemId item, float size) {
@@ -264,9 +253,10 @@ bool ShowItem(Node& art, const FoodStations& food, ItemId item, float size) {
     return ShowIngredient(art, *ingredient, {}, size);
   const auto* plate = food.GetPlate(item);
   if (!plate) return false;
-  const int cell = PlateTile(*plate);
-  if (!FoodTile(art, FoodSheet::Plate, cell, {}, size)) return false;
-  if (cell != 5) return true;
+  if (const auto* recipe = RecognizeRecipe(*plate)) {
+    if (DrawDishArt(art, *recipe, {}, size)) return true;
+  }
+  if (!FoodTile(art, FoodSheet::Plate, 5, {}, size)) return false;
   for (std::size_t i = 0; i < plate->size() && i < 3; ++i) {
     const Vec2 p = plate->size() == 1 ? Vec2::ZERO
         : Vec2((i == 0 ? -.21f : i == 1 ? .21f : 0.f) * size,
@@ -387,6 +377,16 @@ void DrawStation(DrawNode& draw, DrawNode& overlay, const StationSnapshot& s,
 }
 
 }  // namespace
+
+bool DrawSupplyArt(Node& parent, StationId id, const Vec2& position, float size) {
+  Ingredient ingredient{};
+  return MenuSupplyIngredient(id, ingredient) &&
+         FoodTile(parent, FoodSheet::Raw, RawTile(ingredient), position, size);
+}
+
+bool DrawDishArt(Node& parent, const Recipe& recipe, const Vec2& position, float size) {
+  return FoodTile(parent, FoodSheet::Plate, DishTile(recipe.id), position, size);
+}
 
 StationFeedbackView::StationFeedbackView(
     cocos2d::Node* station_layer, const std::array<cocos2d::Node*, 2>& carries,

@@ -149,6 +149,8 @@ else()
 endif()
 
 target_sources(${APP_NAME} PRIVATE
+    Classes/background_music.cpp
+    Classes/background_music.h
     Classes/FoodStation/food_station.cpp
     Classes/FoodStation/food_station.h
 )

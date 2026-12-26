@@ -10,6 +10,8 @@ namespace kitchen {
 using StationId = int;
 using ItemId = int;
 
+bool MenuSupplyIngredient(StationId id, Ingredient& ingredient);
+
 constexpr ItemId kNoFoodItem = 0;
 
 enum class StationKind { Supply, Stove, Plating, CuttingBoard, Steamer, WasteBin };

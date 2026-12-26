@@ -102,7 +102,7 @@ bool FoodStations::AddStation(StationId id, StationKind kind, Ingredient supplie
                                         0.0, 0.0, false, 0}).second;
 }
 
-bool FoodStations::AddMenuSupplyStation(StationId id) {
+bool MenuSupplyIngredient(StationId id, Ingredient& ingredient) {
     struct Supply {
         StationId id;
         Ingredient ingredient;
@@ -113,10 +113,16 @@ bool FoodStations::AddMenuSupplyStation(StationId id) {
     };
     for (const auto& supply : supplies) {
         if (supply.id == id) {
-            return AddStation(id, StationKind::Supply, supply.ingredient);
+            ingredient = supply.ingredient;
+            return true;
         }
     }
     return false;
+}
+
+bool FoodStations::AddMenuSupplyStation(StationId id) {
+    Ingredient ingredient{};
+    return MenuSupplyIngredient(id, ingredient) && AddStation(id, StationKind::Supply, ingredient);
 }
 
 bool FoodStations::EnableRelocation(StationId id, double intervalSeconds) {

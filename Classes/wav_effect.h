@@ -40,23 +40,24 @@ class WavEffect {
     waveOutUnprepareHeader(output, &header, sizeof(header));
   }
 
-  void Play(const std::string& path, int volume, bool loop = false) {
+  bool Play(const std::string& path, int volume, bool loop = false) {
     // 本包的 WAV 统一使用 44 字节标准头、单声道 16 位 PCM。
     const auto data = cocos2d::FileUtils::getInstance()->getDataFromFile(path);
     const auto* bytes = data.getBytes();
     const auto length = data.getSize();
-    if (!bytes || length <= 44 || length > 44100 * 4 + 44 || length % 2 ||
+    const auto maxLength = 44100 * 2 * (loop ? 60 : 2) + 44;
+    if (!bytes || length <= 44 || length > maxLength || length % 2 ||
         std::memcmp(bytes, "RIFF", 4) || std::memcmp(bytes + 8, "WAVEfmt ", 8) ||
-        std::memcmp(bytes + 36, "data", 4)) return;
+        std::memcmp(bytes + 36, "data", 4)) return false;
     WAVEFORMATEX format{};
     std::memcpy(&format, bytes + 20, 16);
     if (format.wFormatTag != WAVE_FORMAT_PCM || format.nSamplesPerSec != 44100 ||
         format.nChannels != 1 || format.wBitsPerSample != 16 ||
-        format.nBlockAlign != 2 || format.nAvgBytesPerSec != 88200) return;
+        format.nBlockAlign != 2 || format.nAvgBytesPerSec != 88200) return false;
     if (!output && waveOutOpen(&output, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
       output = nullptr;
       cocos2d::log("WAV: audio device unavailable");
-      return;
+      return false;
     }
     Stop();
     // 系统异步读这段数据，只调当前声音的大小。
@@ -74,11 +75,21 @@ class WavEffect {
         waveOutWrite(output, &header, sizeof(header)) != MMSYSERR_NOERROR) {
       Stop();
       cocos2d::log("WAV playback failed: %s", path.c_str());
+      return false;
     }
+    return true;
+  }
+
+  void SetOutputVolume(int percent) {
+    if (!output) return;
+    // 传入本播放器的设备句柄，只调这条音轨。
+    const auto channel = static_cast<DWORD>(0xffffu * percent / 100);
+    waveOutSetVolume(output, channel | (channel << 16));
   }
 #else
  private:
   int id = -1;
+  float sourceVolume = 1.f;
  public:
   void Pause() { if (id >= 0) cocos2d::AudioEngine::pause(id); }
   void Resume() { if (id >= 0) cocos2d::AudioEngine::resume(id); }
@@ -87,9 +98,14 @@ class WavEffect {
     if (id >= 0) cocos2d::AudioEngine::stop(id);
     id = -1;
   }
-  void Play(const std::string& path, int volume, bool loop = false) {
+  bool Play(const std::string& path, int volume, bool loop = false) {
     Stop();
-    id = cocos2d::AudioEngine::play2d(path, loop, volume / 100.f);
+    sourceVolume = volume / 100.f;
+    id = cocos2d::AudioEngine::play2d(path, loop, sourceVolume);
+    return id >= 0;
+  }
+  void SetOutputVolume(int percent) {
+    if (id >= 0) cocos2d::AudioEngine::setVolume(id, sourceVolume * percent / 100.f);
   }
 #endif
 };

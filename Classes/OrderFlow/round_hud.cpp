@@ -1,5 +1,7 @@
 #include "OrderFlow/round_hud.h"
+#include "FoodStation/station_feedback.h"
 #include "OrderFlow/kitchen_round.h"
+#include "background_music.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -161,27 +163,9 @@ void Controls(Node* page, float y, bool solo) {
   Panel(page, 244, y - 16, 472, 1, {210, 168, 124});
 }
 
-// 订单和菜谱取同一格成品图。还没定稿的双蒸菜先用原来的示意图。
+// 菜谱、订单和工位上的成品共用同一张图。
 void Dish(Node* parent, const Recipe& recipe, float x, float y, float scale) {
-  const int tile = recipe.id == "honey-ribs" ? 0 : recipe.id == "garlic-eggplant" ? 1 :
-                   recipe.id == "steamed-kabocha" ? 2 : -1;
-  Sprite* image = nullptr;
-  if (tile >= 0) {
-    auto* texture = Director::getInstance()->getTextureCache()->addImage("food_art/plated.png");
-    if (texture) {
-      const float unit = texture->getContentSize().width / 768.f;
-      image = Sprite::createWithTexture(texture,
-          Rect((256 * tile + 5) * unit, 41 * unit, 246 * unit, 195 * unit));
-    }
-  } else if (recipe.id == "century-cucumber") {
-    image = Sprite::create("OrderCues/century-cucumber.png");
-  }
-  if (image) {
-    image->setPosition(x, y);
-    image->setScale(72.f * scale / image->getContentSize().width);
-    parent->addChild(image, 1);
-    return;
-  }
+  if (DrawDishArt(*parent, recipe, {x, y}, 72.f * scale)) return;
   auto* d = DrawNode::create();
   parent->addChild(d, 1);
   d->setPosition(x, y);
@@ -268,6 +252,7 @@ void DrawLevelRecord(Node* card, const ReviewLevel& level, Color3B accent) {
 RoundHud::RoundHud(Scene* scene, const ReviewLevel& level, bool trial)
     : bestKey_(BestKey(level)), solo_(level.solo), trial_(trial),
       taught_(trial) {
+  volume_ = GameVolume();
   root_ = Node::create();
   scene->addChild(root_, 15);
   Panel(root_, 0, 668, 960, 52, cocoa);
@@ -579,13 +564,14 @@ void RoundHud::SetVolume(int value) {
   value = std::max(0, std::min(100, value));
   if (volume_ == value) return;
   StopCues();
-  // 新开一局先静音，只记住点喇叭时要恢复到哪一档。
+  // 记住取消静音时要恢复的档位。
   if (value) {
     auto* prefs = UserDefault::getInstance();
     prefs->setIntegerForKey("kitchen.order.previous", value);
     prefs->flush();
   }
   volume_ = value;
+  SetBackgroundMusicVolume(volume_);
   DrawVolume();
   if (applyVolume_) applyVolume_(volume_);
   Play("volume");
@@ -650,7 +636,6 @@ void RoundHud::Reset() {
   resultStars_->stopAllActions();
   resultStars_->removeAllChildren();
   burnHint_->setVisible(false);
-  SetVolume(0);
   feedbackBox_->setVisible(false);
   combo_->setVisible(true);
   tickets_.clear();

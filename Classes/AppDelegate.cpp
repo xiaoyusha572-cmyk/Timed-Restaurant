@@ -23,6 +23,7 @@
  ****************************************************************************/
 
 #include "AppDelegate.h"
+#include "background_music.h"
 #include "HelloWorldScene.h"
 #include "Player/InputProbe.h"
 #if CC_TARGET_PLATFORM == CC_PLATFORM_MAC
@@ -135,6 +136,7 @@ AppDelegate::AppDelegate()
 
 AppDelegate::~AppDelegate() 
 {
+    kitchen::StopBackgroundMusic();
 #if USE_AUDIO_ENGINE
     AudioEngine::end();
 #endif
@@ -231,6 +233,7 @@ bool AppDelegate::applicationDidFinishLaunching() {
         if (!scene) scene = kitchen::CreateLevelMenu();
     }
     director->runWithScene(scene);
+    if (show_kitchen) kitchen::SetBackgroundMusicVolume(kitchen::GameVolume());
 
     return true;
 }
@@ -238,6 +241,7 @@ bool AppDelegate::applicationDidFinishLaunching() {
 // This function will be called when the app is inactive. Note, when receiving a phone call it is invoked.
 void AppDelegate::applicationDidEnterBackground() {
     Director::getInstance()->stopAnimation();
+    kitchen::PauseBackgroundMusic(true);
 
 #if USE_AUDIO_ENGINE
     AudioEngine::pauseAll();
@@ -247,6 +251,7 @@ void AppDelegate::applicationDidEnterBackground() {
 // this function will be called when the app is active again
 void AppDelegate::applicationWillEnterForeground() {
     Director::getInstance()->startAnimation();
+    kitchen::PauseBackgroundMusic(false);
 
 #if USE_AUDIO_ENGINE
     AudioEngine::resumeAll();
