@@ -1,6 +1,7 @@
 # 来源、许可与 AI 辅助记录
 
 A 后续的角色、地图和交互修改见 [A 模块开发与复核记录](A_PLAYER_MAP_LOG.md)。
+B 的食材、工位和 Windows 集成工作见 [B 模块 AI 辅助摘要](B_AI_SUMMARY.md) 和 [Windows 验收](B_WINDOWS_REVIEW.md)。
 
 ## 课程与玩法参考
 
@@ -12,11 +13,12 @@ A 后续的角色、地图和交互修改见 [A 模块开发与复核记录](A_P
 
 | 内容 | 来源 | 用途 | 许可与仓库状态 |
 | --- | --- | --- | --- |
-| Cocos2d-x 3.17 | https://github.com/cocos2d/cocos2d-x/tree/cocos2d-x-3.17 | 游戏引擎 | 引擎采用 MIT 许可，保留上游许可；引擎源码本次未上传 |
-| v3-deps-142 | https://github.com/cocos2d/cocos2d-x-3rd-party-libs-bin/tree/v3-deps-142 | 引擎配套依赖 | 各组件许可分别核对、保留，不能一概按引擎许可处理；本次未上传 |
-| 图片、字体、音乐与音效 | 待选择后登记具体作者及链接 | 游戏资源 | 添加前核对分发条件并记录资源路径；当前无新增游戏资源 |
+| Cocos2d-x 4.0 | [官方引擎与模板](https://github.com/cocos2d/cocos2d-x/tree/cocos2d-x-4.0) | 正式游戏引擎和模板字体、图标 | 构建时按需取得，保留上游许可证及 [项目中的引擎许可副本](../licenses/LICENSE_cocos2d-x.txt) |
+| metal-support-22 | [官方预编译依赖](https://github.com/cocos2d/cocos2d-x-3rd-party-libs-bin/tree/metal-support-22) | 当前 4.0 构建依赖 | 版本和提交见下文，依赖各组件许可分别保留 |
+| 《春のキッチン》 | もっぴーさうんど，[OpenTracks 曲目页（原 DOVA-SYNDROME）](https://opentracks.com/bgm/detail/2881) | 循环背景音乐 | [游戏使用条款](https://opentracks.com/help/articles/game_trpg/)；[制备说明](BGM.md)和[署名](../Resources/music/NOTICE.txt)随源码保留，音轨在本机制备 |
+| 订单、菜单、脚步及工位音效 | [相关素材登记](../Resources/OrderCues/CREDITS.txt) | 交互反馈 | Kenney 界面音效和外部脚步采样的出处、CC0 信息见登记，沿用和合成音效也分别注明 |
 
-正式引入第三方内容时补充：具体文件或目录、版本、作者/链接、用途、许可证位置、是否需要署名。团队原创代码与第三方源码分目录保存。
+3.17 与 v3-deps-142 是早期探索环境，当前交付使用 4.0。B 的食材和成品图集位于 `Resources/food_art/`，用于供料点、持物、编辑器和订单卡片。新增第三方素材时登记具体文件、作者、来源、用途和许可位置。
 
 ## AI 辅助记录
 
