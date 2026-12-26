@@ -1,0 +1,15 @@
+《限时餐厅》背景音乐署名与使用说明
+
+曲名：春のキッチン
+作曲：もっぴーさうんど
+来源：OpenTracks（原 DOVA-SYNDROME）
+曲目页：https://opentracks.com/bgm/detail/2881
+许可：https://opentracks.com/help/articles/license/
+游戏内使用说明：https://opentracks.com/help/articles/game_trpg/
+
+本曲在《限时餐厅》中作为背景音乐使用。游戏版经过截取、循环处理与格式转换。
+音源著作权归原权利人。本项目的源码许可不授予上述音源的独立使用权。
+
+请遵守 OpenTracks 音源许可及本说明。游戏内音源仅随游戏供游戏内播放，
+请勿抽取、复制为独立音频素材、在本游戏之外另行使用或重新分发。
+如发现违反本说明的使用，请联系项目维护者，以便核实并采取适当的处理措施。
