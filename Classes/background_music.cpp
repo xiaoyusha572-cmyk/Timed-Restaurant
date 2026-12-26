@@ -18,6 +18,7 @@ struct BackgroundTrack {
 };
 
 BackgroundTrack& Track() {
+  // 菜单与关卡共享一个播放器，切场景时可以沿用当前播放进度。
   static BackgroundTrack track;
   return track;
 }

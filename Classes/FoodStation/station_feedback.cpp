@@ -253,6 +253,7 @@ bool ShowItem(Node& art, const FoodStations& food, ItemId item, float size) {
     return ShowIngredient(art, *ingredient, {}, size);
   const auto* plate = food.GetPlate(item);
   if (!plate) return false;
+  // 齐料的成品使用订单同款菜图，半成品在空盘上叠放各份食材。
   if (const auto* recipe = RecognizeRecipe(*plate)) {
     if (DrawDishArt(art, *recipe, {}, size)) return true;
   }

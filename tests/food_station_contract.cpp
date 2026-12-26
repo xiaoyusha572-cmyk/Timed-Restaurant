@@ -23,6 +23,7 @@ void Require(bool passed, const char* description) {
 }
 
 void CheckCookingAndDelivery(FoodStations& kitchen, OrderFlow& orders) {
+    // 走取料、加工、装盘、出餐，核对抢取、持盘人校验和收盘后的物品状态。
     const auto raw = kitchen.TryInteract({0, 1, kNoFoodItem});
     Require(raw.status == InteractionStatus::Supplied && raw.heldItem != kNoFoodItem,
         "supply creates a held ingredient");
@@ -72,6 +73,7 @@ void CheckCookingAndDelivery(FoodStations& kitchen, OrderFlow& orders) {
 }
 
 void CheckBurnAndReset(FoodStations& kitchen, OrderFlow& orders) {
+    // 核对订单暂停对烤炉计时的影响，以及焦食、清理和重开的状态。
     const auto first = kitchen.TryInteract({0, 1, kNoFoodItem});
     const auto second = kitchen.TryInteract({1, 1, kNoFoodItem});
     Require(kitchen.TryInteract({0, 7, first.heldItem}).status ==
@@ -319,6 +321,7 @@ void CheckSteamingAndMixedPlate(FoodStations& kitchen, OrderFlow& orders) {
 }
 
 void CheckRelocation(FoodStations& kitchen, OrderFlow& orders) {
+    // 模拟被地图挡住后的重试，同时检查炉内那份食材的进度和归属。
     Require(orders.Start({30.0, 0, {}}) &&
         !kitchen.EnableRelocation(7, std::numeric_limits<double>::infinity()) &&
         !kitchen.EnableRelocation(7, 0.0) && !kitchen.EnableRelocation(99, 2.0) &&
@@ -386,6 +389,7 @@ ItemId PrepareMenuIngredient(FoodStations& kitchen, unsigned player,
 }
 
 void CheckMenuDish(FoodStations& kitchen, const std::vector<MenuIngredient>& ingredients) {
+    // 逐份按菜谱加工，验证合盘后仍能读出各自的加工顺序和归属。
     kitchen.Reset();
     for (std::size_t i = 0; i < ingredients.size(); ++i) {
         const auto player = static_cast<unsigned>(i % 2);
@@ -430,6 +434,7 @@ void CheckMenuDish(FoodStations& kitchen, const std::vector<MenuIngredient>& ing
 }
 
 void CheckContributionHandoff(FoodStations& kitchen) {
+    // P1 取料并装盘，P2 切配并启动蒸制，取熟食和端盘不改变加工归属。
     kitchen.Reset();
     const auto supplied = kitchen.TryInteract({0, 2, kNoFoodItem});
     const auto item = supplied.heldItem;
@@ -502,6 +507,7 @@ int main() {
     kitchen.Reset();
     CheckRelocation(kitchen, orders);
 
+    // 使用正式供料编号分别覆盖五道菜和双人接手同一份食材的场景。
     FoodStations menu;
     Require(menu.AddMenuSupplyStation(1) && menu.AddMenuSupplyStation(2) &&
         menu.AddMenuSupplyStation(3) && menu.AddMenuSupplyStation(5) &&
