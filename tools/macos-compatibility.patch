@@ -1,0 +1,27 @@
+--- a/cocos/2d/CCFontAtlas.cpp
++++ b/cocos/2d/CCFontAtlas.cpp
+@@ -129,7 +129,7 @@
+ #if CC_TARGET_PLATFORM != CC_PLATFORM_WIN32 && CC_TARGET_PLATFORM != CC_PLATFORM_ANDROID
+     if (_iconv)
+     {
+-        iconv_close(_iconv);
++        iconv_close(static_cast<iconv_t>(_iconv));
+         _iconv = nullptr;
+     }
+ #endif
+@@ -262,7 +262,7 @@
+             size_t inLen = strLen * 2;
+             size_t outLen = gb2312StrSize;
+
+-            iconv(_iconv, (char**)&pin, &inLen, &pout, &outLen);
++            iconv(static_cast<iconv_t>(_iconv), (char**)&pin, &inLen, &pout, &outLen);
+         }
+ #endif
+     }
+--- a/cocos/audio/apple/AudioCache.h
++++ b/cocos/audio/apple/AudioCache.h
+@@ -30,3 +30,4 @@
+ #include <string>
++#include <functional>
+ #include <mutex>
+ #include <vector>

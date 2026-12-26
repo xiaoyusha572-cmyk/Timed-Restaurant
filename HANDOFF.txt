@@ -1,12 +1,15 @@
 B 模块源码交接｜Windows 炉子原型（Cocos2d-x 4.0）
 
+历史记录，仅对应第一阶段的炉子原型。下文的键位、目录和版本状态是当时的记录。
+现行入口请见 README.md。Windows 构建和最终验收见 docs/B_WINDOWS_REVIEW.md，
+地图与编辑器见 docs/REVIEW_LEVELS.md，配乐准备与署名见 docs/BGM.md。
+
 当前进度
 - Windows Debug 已运行并人工通过未熟不能装盘、熟后装盘、烧焦后丢弃三项检查。Release 已编译并启动。
 - 键盘上排 1 上炉，约 3 秒熟，从上炉算约 6 秒烧焦。上排 2 装盘或丢弃。
 - 炉子原型位于 Classes/HelloWorldScene.cpp 的 HelloWorld::init()，现阶段用文字反馈结果。后续接正式餐盘、角色和订单。
 - 小组计划切换到 4.0。仓库目前的 3.17 环境记录需要随之更新；Mac 的 3.17 示例记录可以保留为历史验证。4.0 的 Mac 完整构建待实测。
 - 使用官方 C++ 模板。来源 https://github.com/cocos2d/cocos2d-x/tree/cocos2d-x-4.0/templates/cpp-template-default
-- AI 辅助涉及 Classes/HelloWorldScene.cpp 的炉子计时与键盘逻辑。按课程要求保留相关对话并登记。
 
 复现 Windows 4.0 原型
 1. 将本包解压到独立目录，在解压目录的根目录打开 PowerShell。
