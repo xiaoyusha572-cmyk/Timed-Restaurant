@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      upload_release:
+        description: Upload Release smoke-test package for 3 days
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -60,7 +65,7 @@ jobs:
           python .github/scripts/prepare-cocos.py .ci/cocos2d-x 2>&1 | Tee-Object ci-logs/dependencies.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Configure Win32 using HANDOFF flags
+      - name: Configure Win32
         run: |
           $sdk = (Resolve-Path .ci/cocos2d-x).Path
           $pythonExe = (Get-Command python).Source
@@ -79,29 +84,17 @@ jobs:
           BUILD_CONFIGURATION: ${{ matrix.configuration }}
         run: |
           $output = "build-win32/bin/KitchenGame/$env:BUILD_CONFIGURATION"
-          foreach ($file in @('KitchenGame.exe', 'Resources/CloseNormal.png', 'Resources/CloseSelected.png', 'Resources/HelloWorld.png', 'Resources/fonts/Marker Felt.ttf')) {
-            if (-not (Test-Path (Join-Path $output $file))) { throw "Missing runtime file: $file" }
-          }
+          python .github/scripts/check-runtime.py "$output"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem $output -Recurse | Select-Object FullName, Length | Out-File ci-logs/runtime-files.txt
           Copy-Item licenses "$output/licenses" -Recurse
           Copy-Item .ci/cocos2d-x/licenses "$output/licenses/cocos2d-x" -Recurse
 
-      - name: Upload executable, DLLs, resources and licenses
+      - name: Upload Release smoke-test package
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_release && matrix.configuration == 'Release'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: KitchenGame-Win32-${{ matrix.configuration }}
+          name: KitchenGame-Win32-Release-${{ github.sha }}
           path: build-win32/bin/KitchenGame/${{ matrix.configuration }}/
           if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload build diagnostics
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: Windows-build-logs-${{ matrix.configuration }}
-          path: |
-            ci-logs/
-            build-win32/CMakeCache.txt
-            build-win32/CMakeFiles/CMakeConfigureLog.yaml
-          if-no-files-found: warn
-          retention-days: 7
+          retention-days: 3
