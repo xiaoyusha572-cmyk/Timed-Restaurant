@@ -1,96 +1,132 @@
-# Timed-Restaurant · 限时餐厅
+# 限时餐厅 · Timed Restaurant
 
-2026 年《程序设计范式》期末项目，选题二：限时餐厅（参考《胡闹厨房》），三人小组合作开发。
+**2026 年《程序设计范式》课程项目**　｜　C++ · Cocos2d-x 4.0 · 单人 / 本地双人
 
-玩家在俯视角厨房中移动，按订单取料、加工、装盘并交付，在规定时间内达到目标分数。基础版本以单人完整游玩为目标。
+《限时餐厅》是一款俯视角烹饪游戏。玩家在营业倒计时结束前，根据订单完成取料、切配、烹饪、装盘和出餐。两名玩家可以各做一单，也可以接力完成同一道菜。加工、装盘和出餐的分数归实际操作者，连续出餐还能为团队赢得额外分数。
 
-本页对应 A 的 `feature/player-map` 个人审查版。可体验两图、双人、五料、双装盘台和动态烤炉。画面标为“五料试做 · 暂不结算”，五道新菜的个人计分须在最终联调版验证。见 [A 技术说明及审查](docs/A_FINAL_REVIEW.md) 和 [A 开发记录](docs/A_PLAYER_MAP_LOG.md)。
+[快速开始](#快速开始) · [菜谱与计分](#菜谱与计分) · [关卡与地图编辑器](#关卡与地图编辑器) · [程序设计](#程序设计) · [构建与测试](#构建与测试) · [团队分工](#团队分工)
 
-## 项目地址
+## 快速开始
 
-登记表中的“项目 Git 地址”填写：
+- **Windows**　完整解压游戏包，保留同目录下的 DLL、`Resources` 和 `licenses`，运行 `KitchenGame.exe`。
+- **macOS**　打开 `KitchenGame.app`。从源码运行请参阅[构建与测试](#构建与测试)。
 
-**https://github.com/xiaoyusha572-cmyk/Timed-Restaurant**
+在选关页按 `Tab` 切换模式，用左右方向键选择地图，按 `Enter` 开始。首次游玩可以从「中央岛台」的蜜汁烤排骨入手。
 
-组员姓名和学号以课程组队登记表为准。仓库目前为私有，组员须接受协作邀请；课程查阅权限按老师或助教的具体要求提供。
+**完成第一单**　面向排骨供应点按交互键取料，走到烤炉前再次按键放入排骨。烤好后取出，送到任一装盘台，装盘后取走餐盘，最后到出餐口交付。订单仍有效时，这道菜可获得 20 分。
 
-## 基础功能目标
+| 操作 | 单人 / P1 | P2 |
+| --- | --- | --- |
+| 移动与转向 | `W` `A` `S` `D` | `↑` `←` `↓` `→` |
+| 取放、加工、装盘、交付 | `E` | 主键盘 `/` |
 
-| 模块 | 计划实现的内容 |
+| 场景 | 快捷键 |
 | --- | --- |
-| 角色交互 | 移动、墙体与工位碰撞、拾取放置；同时只持有一件物品；显示工位占用并反馈无效操作 |
-| 食材与工位 | 至少 3 种食材；切配、加热、装盘三类工位及取料、出餐入口；区分加工状态，显示加热进度，支持烧焦及清理/丢弃 |
-| 菜谱与装盘 | 至少 3 道有区别的菜；至少一道组合两种食材、一道依次经过两类工位；识别餐盘内容并显示订单所需做法 |
-| 订单与计分 | 多订单独立倒计时；正确交付只结算一单；明确同菜多单匹配顺序；错单、烧焦和超时有反馈且不给正确交付分 |
-| 关卡与流程 | 至少 2 张原创地图；关卡选择、暂停/继续、重开和结果界面；暂停同步冻结关卡、订单及加工计时 |
+| 选关 | `1` / `2` 直接进入对应关卡，`E` 编辑所选地图 |
+| 营业 | `F1` 查看菜谱，`F2` 查看指南，`P` 暂停或继续，`R` 重新开始 |
+| 声音 | `M` 切换静音，暂停时用 `←` / `→` 调节音量 |
+| 返回 | `Esc` 关闭当前面板或返回选关 |
 
-当前个人版支持同屏双人、动态烤炉、蒸制和关卡编辑。连续出餐奖励由 C 的订单模块负责。具体规则和验收项见 [课程要求清单](docs/COURSE_CHECKLIST.md)。
+## 菜谱与计分
 
-## 三人开发分工
+单人模式每局 **180 秒**，每张订单的期限比双人模式长 30%。双人模式每局 **150 秒**，两人共用一间厨房。两种模式分别保存最高纪录。
 
-| 成员 | 主要职责 |
+营业时最多同时显示三张订单，每张订单独立倒计时。若多张有效订单要求同一道菜，系统优先结算最早到期的一张。出餐或超时后，系统根据剩余营业时间补充订单。达到 **75、105、130 分**分别获得一星、二星、三星。
+
+| 菜品 | 食材与加工顺序 | 基础分 |
+| --- | --- | ---: |
+| 蜜汁烤排骨 | 排骨直接烤 | 20 |
+| 蒜蓉烤茄子 | 茄子切好后烤 | 25 |
+| 清蒸贝贝南瓜 | 贝贝南瓜切好后蒸 | 25 |
+| 皮蛋拌黄瓜 | 皮蛋、黄瓜分别切好，再合盘 | 30 |
+| 蒜香茄子蒸排骨 | 茄子先切后蒸，排骨直接蒸，再合盘 | 40 |
+
+### 两个人做一道菜，分数怎么算？
+
+以 **蒜香茄子蒸排骨** 为例，两份食材可以按任意顺序装入同一只餐盘。系统记录每一步由谁完成，匹配有效订单并成功收盘后统一结算。
+
+| 玩家 | 完成的步骤 | 个人贡献 |
+| --- | --- | ---: |
+| P1 | 切茄子 8 分、蒸茄子 11 分、装入茄子 4 分 | 23 |
+| P2 | 蒸排骨 11 分、装入排骨 4 分、出餐 2 分 | 17 |
+
+两人合计 **40 分**，其中已包含每份食材的装盘分和最后的出餐分。若在上一单交付后 20 秒内连续出餐，第二单额外奖励 5 分，第三单起每单额外奖励 10 分。奖励只计入团队总分。
+
+## 关卡与地图编辑器
+
+| 原创关卡 | 空间布局与协作方式 |
 | --- | --- |
-| A | 双人输入、运动碰撞、交互目标和持物槽、地图与编辑核心、动态位置同步、角色及地图呈现、CI |
-| B | 工程依赖、工位与食材生命周期、加工及记录、工位规则、食材反馈及音效 |
-| C | 菜谱判定、订单、出餐及计分、统一时钟、选关与编辑器 UI、集成验收与打包 |
+| 中央岛台 | 岛台将厨房分成环形动线。两人可以沿不同方向取料，在装盘台汇合。 |
+| 错位通道 | 隔墙限制了横向通行。两人可以分守两侧，减少同时挤入狭窄通道的次数。 |
 
-## 构建与操作
+**动态烤炉**　烤炉移位前 2 秒发出提示。若玩家占据目标位置，烤炉会留在原处，待条件允许后再移动。移位成功后，角色碰撞、工位交互和画面显示使用新的位置。
 
-Windows 构建依照 [工作流](.github/workflows/windows-build.yml)。使用含 C++ 工具的 Visual Studio 18 2026、Win32、Python 3.12、CMake 4.3.1 和 Cocos2d-x 4.0。首次在干净的仓库根目录使用 PowerShell，保证 cmake 在 PATH 中。依赖脚本下载固定依赖并补齐模板资源。
+**地图编辑器**　在选关页按 `E` 进入，可移动工位和出生点、放置或擦除墙体。编辑器检查工位是否可达，避免玩家进入无法完成订单的布局。按 `S` 保存、`L` 读取、`T` 试玩，退出试玩后可以继续编辑。
 
-```powershell
-git clone https://github.com/cocos2d/cocos2d-x.git .ci/cocos2d-x
-git -C .ci/cocos2d-x checkout e3438ed3fd10a304b7ca2cd3dad9b29fead818d2
-python .github/scripts/prepare-cocos.py .ci/cocos2d-x
-$sdk = (Resolve-Path .ci/cocos2d-x).Path
-$py = (Get-Command python).Source
-cmake -S . -B build-win32 -G 'Visual Studio 18 2026' -A Win32 '-DCMAKE_POLICY_VERSION_MINIMUM=3.5' '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW' '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded' "-DPYTHON_COMMAND=$py" "-DCOCOS2DX_ROOT_PATH=$sdk"
-cmake --build build-win32 --config Release --target KitchenGame -- /m:1 /nr:false
-Set-Location build-win32/bin/KitchenGame/Release
-.\KitchenGame.exe
-```
+## 程序设计
 
-Debug 需同步替换配置名与输出目录。分发时保留 DLL、Resources 和许可证。Mac 复核沿用已有 x86_64 工作区与模板资源，未核实干净克隆的一键 Mac 构建。
+### 从按键到出餐
 
-- 选关按 1 或 2，左右选择后回车进入，E 打开编辑器。
-- P1 用 WASD 移动、E 交互。P2 用方向键移动、主键盘 / 交互。先朝向目标，长按交互只触发一次。
-- P 暂停或继续，R 重开，Esc 返回。编辑器内 T 试玩、S 保存、L 读取，保存前确认当前存档可覆盖。
-- 在装好 Bash 和 Clang 的 Mac 上运行 `bash tools/check_a.sh`。加 `SANITIZE=1` 开启地址和未定义行为检查。此命令不启动游戏。
+| 模块 | 主要对象 | 职责 |
+| --- | --- | --- |
+| [玩家与交互](Classes/Player/) | `DualInput`、`PlayerControls` | 记录按键状态，更新角色位置和朝向，发出交互请求 |
+| [地图与编辑器](Classes/Map/) | `KitchenMap`、`ReviewLevelEditor` | 管理格子占用、工位位置、布局校验和存档读写 |
+| [食材与工位](Classes/FoodStation/) | `FoodStations` | 判断工位能否接受操作，更新食材加工状态，记录各步骤的操作者 |
+| [订单与回合](Classes/OrderFlow/) | `KitchenRound`、`OrderFlow` | 协调工位与订单，管理倒计时、菜品匹配、个人贡献和连单奖励 |
 
-## 获取与协作
+以交付餐盘为例，`KitchenRound::SubmitHeldPlate` 先检查回合是否正在进行，再向工位系统查询餐盘。订单系统匹配菜品后，通过回调请求工位系统收盘。只有收盘成功才结算，避免同一份餐盘重复得分。
 
-接受邀请后，可以用 GitHub Desktop 克隆本仓库，或在已配置 GitHub 认证的终端运行：
+### 关键设计与 C++ 特性
+
+| 设计选择 | 使用场景与理由 |
+| --- | --- |
+| 封装与组合 | [PlayerControls](Classes/Player/player_controls.h) 将 `DualInput` 作为私有成员。输入对象管理按键状态，控制器结合地图计算移动。修改键位时无需改动地图的碰撞规则。 |
+| STL 容器 | 双人位置和朝向用 `std::array` 保存，槽位数量固定，可按玩家编号直接访问。交互请求数量随按键变化，用 `std::vector` 按顺序收集。只有按键从松开变为按下时才加入请求，长按不会重复交互。 |
+| 强类型枚举 | [KitchenMap](Classes/Map/KitchenMap.h) 用 `enum class MoveResult` 区分移动成功、越界、目标受阻和玩家占位等结果，调用方可以据此决定是否更新布局。 |
+| 引用与移动语义 | [ReviewLevelEditor::Load](Classes/Map/review_level_editor.h) 从 `std::istream&` 读取临时布局，检查行宽、文件内容和地图合法性，通过后用 `std::move` 更新草稿。读取失败时保留原有编辑内容。 |
+
+## 构建与测试
+
+项目使用 **Cocos2d-x 4.0**，第三方依赖版本为 **metal-support-22**。引擎与第三方依赖单独准备。复现课程提交时，请使用随交付材料提供的源码，或在克隆后检出对应提交。
 
 ```sh
 git clone https://github.com/xiaoyusha572-cmyk/Timed-Restaurant.git
 cd Timed-Restaurant
 ```
 
-每位成员使用自己的账号和 Git 提交身份。日常流程为：同步 `main` → 创建功能分支 → 修改并验证 → Commit → Push → Pull Request → 队友检查后合并。具体步骤见 [协作说明](CONTRIBUTING.md)。
+| 平台 | 开发环境 | 构建说明 |
+| --- | --- | --- |
+| Windows | Visual Studio 2026、Win32、CMake 4.3.1、Python 3.12 | [依赖准备、Debug / Release 构建与资源检查](docs/WINDOWS_CI.md) |
+| macOS | Apple Clang 21、CMake 4.3.1、Unix Makefiles、x86_64 | [SDK 准备、模板恢复与启动](docs/ENVIRONMENT.md) |
 
-## 仓库内容
+准备好 SDK 后，在项目根目录运行以下命令。Windows 使用 PowerShell，macOS 使用终端。SDK 路径按实际安装位置调整。
 
-```text
-README.md                     项目介绍与当前状态
-CONTRIBUTING.md                三人协作步骤
-docs/COURSE_CHECKLIST.md      课程验收与提交清单
-docs/ENVIRONMENT.md           环境验证范围与工程接入记录
-docs/SOURCES_AND_AI.md        第三方来源和 AI 辅助记录
-.github/pull_request_template.md  合并请求填写模板
+**Windows**
+
+```powershell
+$sdk = (Resolve-Path .ci/cocos2d-x).Path
+$py = (Get-Command python).Source
+cmake -S . -B build-win32 -G 'Visual Studio 18 2026' -A Win32 '-DCMAKE_POLICY_VERSION_MINIMUM=3.5' '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW' '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded' "-DPYTHON_COMMAND=$py" "-DCOCOS2DX_ROOT_PATH=$sdk"
+cmake --build build-win32 --config Release --target KitchenGame -- /m:1 /nr:false
 ```
 
-源码在 Classes，资源在 Resources，接口测试在 tests。引擎与第三方依赖单独准备。
+**macOS**
 
-## A 模块复核
+```sh
+bash tools/build_mac.sh ../cocos2d-x-4.0 ../build-kitchen-mac
+open ../build-kitchen-mac/bin/KitchenGame/KitchenGame.app
+```
 
-在仓库根目录运行 `bash tools/check_a.sh`。支持 Clang 和相应运行库的环境可再运行 `SANITIZE=1 bash tools/check_a.sh`。十组测试覆盖 C++ 逻辑，不启动引擎。场景回调、真实键盘及声音另做窗口验证。
+**背景音乐**　从源码构建时，按 `docs/BGM.md` 的说明从已获授权的本地音频导入《春のキッチン》，再配置和构建项目。未导入时仍可运行游戏。
 
-- [源码审查与测试证据](docs/A_FINAL_REVIEW.md)
-- [个人答辩与现场演示](docs/A_DEFENSE.md)
-- [AI 辅助开发模块索引](docs/A_AI_INDEX.md)
+**自动化测试**　在配有 Bash 和 Clang 的环境中运行 `bash tools/check_a.sh`。测试覆盖玩家移动与碰撞、地图校验、动态工位、食材加工、订单匹配及双人分账。用例见 [tests](tests/)。真实键盘输入、窗口切换和声音播放需在游戏中验证。
 
-## 引用与提交材料
+## 团队分工
 
-项目按课程要求保留成员贡献记录，最终提交源码、可执行程序及所需资源、项目文档，并参加答辩。使用第三方代码和素材时登记来源、用途及许可；AI 生成内容按课程要求登记并保存相关对话，详见 [来源与 AI 记录](docs/SOURCES_AND_AI.md)。
+| 成员 | 主要工作 |
+| --- | --- |
+| A · 玩家与地图 | 双人输入、移动碰撞、持物交互、地图与编辑器核心、动态工位位置同步、角色与场景美术、持续集成 |
+| B · 食材与工位 | 食材生命周期、切配与烹饪、装盘与工位争用、加工反馈、食材美术、背景音乐与 Windows 基础构建 |
+| C · 订单与流程 | 单双人模式、菜谱与订单、贡献计分、回合与结算、选关和编辑器界面、程序整合与打包 |
 
-课程验收以课程组发布的《2026 年程序设计范式期末项目说明》和后续通知为准。引擎学习参考 [Cocos2d-x 中文手册](https://docs.cocos.com/cocos2d-x/manual/zh/)。
+第三方素材、许可及 AI 辅助开发涉及的模块见[来源与 AI 使用说明](docs/SOURCES_AND_AI.md)。团队协作与代码审查方式见[贡献指南](CONTRIBUTING.md)。

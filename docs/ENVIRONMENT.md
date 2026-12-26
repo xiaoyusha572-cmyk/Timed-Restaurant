@@ -1,47 +1,56 @@
-# 开发环境记录
+# macOS 构建与复核
 
-## 统一版本
+## 复现范围
 
-本分支的 Windows KitchenGame 已按 PR #2 的 `HANDOFF.txt` 切换到 **Cocos2d-x 4.0 / Win32**，自动构建配置见 [WINDOWS_CI.md](WINDOWS_CI.md)。B 的本地验证环境为 VS 2026、CMake 4.3.1、Python 3.12；云端验证以 Actions 实际结果为准。macOS 4.0 尚未验证。
+游戏基线 `97109d318128c6bdbc2ae900b0b1fe032e6964b8`。使用独立 Git 克隆和新构建目录，复用已准备的 Cocos2d-x 4.0 SDK、metal-support-22 依赖和下述兼容补丁。没有复用旧游戏包。本次未重新下载或安装 SDK。
 
-以下为此前独立 3.17 示例的历史环境记录，不作为当前厨房工程的构建要求。
+实测环境为 macOS 26.7.3、Apple Silicon、Apple Clang 21.0.0、CMake 4.3.1、Unix Makefiles。预编译库使用 x86_64，Apple Silicon 运行需要 Rosetta。Windows 另见 [Windows CI](WINDOWS_CI.md)。
 
-此前约定使用 Cocos2d-x **3.17 原版标签** `cocos2d-x-3.17`，不与 3.17.2 或 4.0 混用。对应官方依赖标签为 `v3-deps-142`。
+## 目录和工具
 
-- 引擎提交：`5c381d8ee60078b1ff8380b794836ea61d4ed2ee`
-- 依赖提交：`5f8bf9a10f7eb19a16261b92f74624b1b6521a82`
-- 引擎来源：https://github.com/cocos2d/cocos2d-x/tree/cocos2d-x-3.17
-- 依赖来源：https://github.com/cocos2d/cocos2d-x-3rd-party-libs-bin/tree/v3-deps-142
+在独立的游戏克隆根目录操作。按 [README](../README.md) 核对版本。当前基线未包含新脚本，请将 A 审查目录的绝对路径赋给 AROOT。脚本随合版进入游戏目录后可直接用下方默认值。
 
-VS Code 用来编辑文件；真正的编译由平台编译工具和 CMake 完成。成员不必使用相同编辑器，但需要使用一致的引擎与游戏源码。
+```sh
+AROOT="${AROOT:-$PWD}"
+SDK="$PWD/../cocos2d-x-4.0"
+BUILD="$PWD/../build-kitchen-mac"
+git rev-parse HEAD
+git status --short
+cmake --version
+clang++ --version
+```
 
-## 已验证的本地 Mac 示例
+## 准备独立的 SDK
 
-| 项目 | 记录 |
-| --- | --- |
-| 验证日期 | 2026-12-03 |
-| 系统 | macOS 26.7.3，Apple 芯片 |
-| 编译器 | Apple Clang 21.0.0，Command Line Tools |
-| 构建工具 | CMake 3.31.6，Unix Makefiles |
-| 引擎与依赖 | Cocos2d-x 3.17 / v3-deps-142 |
-| 目标架构 | x86_64，经 Rosetta 运行 |
-| 验证结果 | 独立示例配置、编译、链接成功；截图确认 3.17 标题、图片及约 60 FPS |
+已有配好依赖和补丁的 SDK 可跳过这一步，令 SDK 指向它。新安装需要 Git、Python 3.12、CMake、命令行开发工具和 rsync。请在仓库外放置引擎，以下补丁只应用到独立的 Mac SDK。
 
-这是本机独立示例的验证记录，**不是当前仓库的跨平台构建承诺**。示例、引擎、预编译库和本机启动脚本尚未随本次基础文档提交到仓库。
+```sh
+git clone https://github.com/cocos2d/cocos2d-x.git "$SDK"
+git -C "$SDK" checkout --detach e3438ed3fd10a304b7ca2cd3dad9b29fead818d2
+python3 "$AROOT/.github/scripts/prepare-cocos.py" "$SDK"
+git -C "$SDK" apply --check "$AROOT/tools/macos-compatibility.patch" &&
+git -C "$SDK" apply "$AROOT/tools/macos-compatibility.patch"
+```
 
-旧引擎在新版 SDK 下使用了局部兼容补丁：`iconv_t` 显式转换、音频头包含 `<functional>`、Bullet shuffle 掩码限制为 8 位、旧 Mac 音频兼容符号加前缀。正式接入工程时应一并纳入补丁与应用说明，不能让队友依赖未记录的本机改动。
+依赖脚本固定 metal-support-22 的提交 14040dbbcc14c12e5783c43003d9e5890c82de26，并恢复缺失的模板资源。补丁针对 CCFontAtlas.cpp 的 iconv_t 转换和 AudioCache.h 的 functional 头文件。已打补丁时可用 `git -C "$SDK" apply --reverse --check "$AROOT/tools/macos-compatibility.patch"` 核实，无需重复应用。
 
-## Windows 与其他成员
+## 构建和启动
 
-目前未记录三位成员各自在同一份厨房工程上的构建结果。Windows 成员需要对应的 C++ 编译工具、SDK 和 Windows 依赖，不能复制 Mac 的 `.command` 脚本或 Mac 静态库当作 Windows 环境。
+```sh
+bash "$AROOT/tools/build_mac.sh" "$SDK" "$BUILD"
+open -n "$BUILD/bin/KitchenGame/KitchenGame.app"
+```
 
-待工程骨架合入后，由 Windows 成员实测并记录 Visual Studio/工具集、Windows SDK、CMake 版本及构建方式，再发布团队统一步骤。当前不指定未经验证的 Visual Studio 版本。
+脚本从引擎 templates/cpp-template-default 补齐 proj.ios_mac/mac 下的 main.cpp、Icon.icns、Info.plist、Prefix.pch 和缺失的 Resources 文件。已有文件保留，模板副本无需提交。可通过 CMAKE_BIN 指定 CMake 绝对路径。
 
-## 工程接入后必须补齐
+默认 C++11 下，ReviewLevel 和订单对象含有默认成员初始化，联调版的花括号构造未能编译。上述命令仅在 Mac 构建时为 KitchenGame 选择 C++14，引擎仍用 C++11。切换版本请另建构建目录，避免残留资源。配乐按联调版 docs/BGM.md 从授权的本地音频导入后再配置。
 
-- 引擎、第三方依赖及本地补丁如何获取和应用。
-- 从干净克隆开始的依赖准备命令与 CMake 配置、编译命令。
-- Windows 与 macOS 各自的启动入口、资源目录和游戏键位。
-- 由第二位成员按 README 独立构建的实际结果。
+## 测试与结果
 
-在以上内容补齐前，克隆本仓库只会取得文档和基础配置，不能启动厨房游戏。
+```sh
+bash "$AROOT/tools/check_a.sh" "$PWD"
+```
+
+脚本保持断言开启。在 A 个人版使用 C++11 跑十组，含 kitchen_route_test.cpp 的联调版使用 C++14 跑十一组。可设置 SANITIZE=1 另做内存和未定义行为检查。
+
+本轮联调版 Debug 编译链接成功，应用进程启动，系统确认 KitchenGame 窗口可见。十一组逻辑测试通过。旧预编译库有链接警告。本轮没有进行完整键盘通关、音频复听或另一台 Mac 的安装验证。验收时确认选关能切换单双人，进入游戏后可见订单，复测两图移动、碰撞、动态移炉、重开和编辑器存取。
