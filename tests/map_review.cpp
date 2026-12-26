@@ -5,6 +5,7 @@
 using kitchen::Cell;
 using kitchen::KitchenMap;
 using kitchen::MoveResult;
+// 画一张小地图，按键试着把烤炉移到不同的格子
 int main() {
   auto m = KitchenMap::Create(3, 2, {0, 7, -1, 0, 0, 0}, {{{0, 0}, {0, 1}}});
   if (!m) return 1;

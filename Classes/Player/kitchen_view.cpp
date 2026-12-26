@@ -8,8 +8,7 @@
 
 namespace kitchen {
 namespace {
-// Scale art about the soles. The footprint, marker and hit tests stay in
-// map units, independently of the resolution of the portrait sheet.
+// 以脚底为基准缩放厨师，碰撞范围跟着地图走
 constexpr float kChefScale = 1.42f;
 constexpr float kFootOffset = 9.f;
 void AddPreview(cocos2d::Node* anchor, bool station) {
@@ -20,14 +19,14 @@ void AddPreview(cocos2d::Node* anchor, bool station) {
   dot->drawSolidCircle(point, station ? 2 : 4, 0, 20, {0.15f, 0.17f, 0.2f, 1});
   dot->drawSolidCircle(point, station ? 1.4f : 3, 0, 20, {1, 0.83f, 0.17f, 1});
 }
-}  // namespace
+}
 
 cocos2d::Node* StationAnchor(cocos2d::Node* layer, int id) {
   return layer && id > 0 ? layer->getChildByTag(id) : nullptr;
 }
 
 void SyncStationAnchors(cocos2d::Node* layer, const KitchenMap& map, bool night) {
-  // The layer owns one persistent node per ID, including across redraws.
+  // 每个工位按编号保留一个节点，重画地图时继续用
   for (auto* node : layer->getChildren()) node->setVisible(false);
   for (int y = 0; y < map.Height(); ++y) {
     for (int x = 0; x < map.Width(); ++x) {
@@ -37,7 +36,7 @@ void SyncStationAnchors(cocos2d::Node* layer, const KitchenMap& map, bool night)
       if (!node) {
         node = cocos2d::Node::create();
         layer->addChild(node, 0, id);
-        screen::AttachIdleSign(node, id, night);
+        screen::AddIdleSign(node, id, night);
         AddPreview(node, true);
       }
       const auto center = StationCenter({x, y});
@@ -47,6 +46,7 @@ void SyncStationAnchors(cocos2d::Node* layer, const KitchenMap& map, bool night)
   }
 }
 
+// 按玩家编号设置厨师的外观
 ChefView::ChefView(cocos2d::Node* board, bool first) : first_(first) {
   using cocos2d::Color4F;
   using cocos2d::DrawNode;
@@ -109,8 +109,8 @@ ChefView::ChefView(cocos2d::Node* board, bool first) : first_(first) {
   arrow->drawSolidPoly(outline, 3, ink);
   arrow->drawSolidPoly(fill, 3, coat);
 
-  // Open corners keep the station title and progress bar legible.
-  // P1 sits outside P2, even when both chefs target the same cell.
+  // 只画边角，留出显示工位名称和进度条的位置
+  // 两人对准同一格时，P1 的框在外层
   auto* target = DrawNode::create();
   target_ = target;
   board->addChild(target, -1);
@@ -136,12 +136,14 @@ ChefView::ChefView(cocos2d::Node* board, bool first) : first_(first) {
   AddPreview(carry_, false);
 }
 
+// 把厨师放回出生点
 void ChefView::Reset(PlayerPosition position, Facing facing, Cell target) {
   motion_ = ChefMotion{};
   carry_->setVisible(false);
   Draw(position, facing, target);
 }
 
+// 根据操作结果播放取放动作
 void ChefView::Interact(bool accepted, bool carrying) {
   carry_->setVisible(carrying);
   if (accepted) motion_.Reach();
@@ -153,6 +155,7 @@ void ChefView::Advance(PlayerPosition before, PlayerPosition position,
   Draw(position, facing, target);
 }
 
+// 左右转身共用一张侧面图
 void ChefView::Turn(Facing facing) {
   facing_ = facing;
   has_pose_ = true;
@@ -183,15 +186,14 @@ void ChefView::Draw(PlayerPosition position, Facing facing, Cell target) {
   const float reach = motion_.extension();
   if (pose_) {
     if (!has_pose_ || facing != facing_) Turn(facing);
-    // Lean only the upper body toward an accepted target. Hands, shoes
-    // and the logical collision footprint keep their own coordinates.
+    // 交互时只让上身前倾，脚下的位置保持不变
     const float sway = dir.x ? 0.f : 0.65f * step;
     pose_->setPosition(sway + dir.x * reach * 1.6f,
                        29 + lift + 0.5f * motion_.breath() + dir.y * reach * 1.2f);
     for (int i = 0; i < 2; ++i) {
       const float sign = i ? 1.f : -1.f;
       const float x = dir.x ? sign * step * 3.f : sign * 2.97f;
-      // Only the travelling foot lifts. The supporting shoe stays grounded.
+      // 迈步时只抬起向前的那只脚
       const float swing = std::max(0.f, sign * step);
       shoes_[i]->setPosition(x, -8.f + 2.f * swing);
       shoes_[i]->setRotation(-dir.x * 9.f * swing);
@@ -215,14 +217,12 @@ void ChefView::Draw(PlayerPosition position, Facing facing, Cell target) {
   }
 }
 
-// A single reusable batch below actors and live station icons. Use only
-// effective round seconds so pause, restart and the editor stay deterministic.
+// 窗边的光影跟着营业时间变化，暂停时也会停下来
 void DrawWindowLight(cocos2d::DrawNode* light, bool night, float time) {
   using cocos2d::Color4F;
   using cocos2d::Vec2;
   light->clear();
-  // DrawNode::clear removes geometry only. Keep the same two sprites
-  // across frames, pause and restart. Missing art leaves the dust visible.
+  // 每帧只重画光点，两张贴图可以接着用
   if (time == 0 && light->getChildrenCount() == 0) {
     for (int i = 0; i < 2; ++i) {
       auto* glow = cocos2d::Sprite::create("atelier/kenney/circle_05.png");
@@ -258,7 +258,7 @@ void DrawWindowLight(cocos2d::DrawNode* light, bool night, float time) {
   }
 }
 
-// Gameplay-only detailing leaves the editor and menu previews unchanged.
+// 只在正式厨房里画边饰，选关和编辑器保留简图
 void DrawKitchenEdges(cocos2d::Node* board, const KitchenMap& map) {
   using cocos2d::Color4F;
   auto* detail = cocos2d::DrawNode::create();
@@ -273,4 +273,4 @@ void DrawKitchenEdges(cocos2d::Node* board, const KitchenMap& map) {
     }
   }
 }
-}  // namespace kitchen
+}

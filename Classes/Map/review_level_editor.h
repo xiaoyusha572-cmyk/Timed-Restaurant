@@ -1,5 +1,4 @@
-#ifndef TIMED_RESTAURANT_CLASSES_MAP_REVIEW_LEVEL_EDITOR_H_
-#define TIMED_RESTAURANT_CLASSES_MAP_REVIEW_LEVEL_EDITOR_H_
+#pragma once
 
 #include <array>
 #include <istream>
@@ -10,15 +9,15 @@
 #include "Map/review_levels.h"
 
 namespace kitchen {
-// Drafts may temporarily block paths. Build and Save require a playable map.
-class ReviewLevelEditor {
+// 草稿可以暂时堵住通道，保存和试玩前必须恢复通路
+class LevelEditor {
  public:
-  explicit ReviewLevelEditor(const ReviewLevel& level)
+  explicit LevelEditor(const ReviewLevel& level)
       : layout_(level.layout) {}
 
   const ReviewLayout& Layout() const { return layout_; }
 
-  // 蒸锅可以增删，垃圾桶只能移动。
+  // 蒸锅可以增删，垃圾桶只能移动
   bool ToggleSteamer(Cell cell) {
     if (!Contains(cell)) return false;
     char& tile = At(cell);
@@ -31,7 +30,7 @@ class ReviewLevelEditor {
     return true;
   }
 
-  // Add only missing supplies to legacy drafts, never overwrite a tile.
+  // 只给旧地图补上缺少的供应点，不覆盖已有工位
   bool AddSupply(Cell cell, char marker) {
     if ((marker != 'C' && marker != '5') || !Contains(cell) ||
         At(cell) != '.' || FindMarker(layout_, marker).x >= 0) return false;
@@ -47,7 +46,7 @@ class ReviewLevelEditor {
     return true;
   }
 
-  // Moves a station or spawn to open floor, preserving its identity.
+  // 移动工位或出生点时保留原来的标记
   bool MoveMarker(Cell from, Cell to) {
     if (!Contains(from) || !Contains(to)) return false;
     char& source = At(from);
@@ -58,14 +57,13 @@ class ReviewLevelEditor {
     return true;
   }
 
-  // Indexed by map coordinates [y][x], starting at the bottom left.
+  // 预览结果从左下角开始，先按行再按列查找
   using Destinations = std::array<std::array<bool, kReviewWidth>, kReviewHeight>;
 
   Destinations PreviewMove(Cell from) const {
     Destinations result{};
     if (!Contains(from)) return result;
-    // One-entry cache. Comparing the actual draft covers load, undo and
-    // reset without scattering invalidation flags across editing methods.
+    // 选中的格子和草稿都没变时，直接沿用上次的预览
     if (from == preview_source_ && layout_ == preview_layout_)
       return preview_result_;
 
@@ -75,8 +73,9 @@ class ReviewLevelEditor {
     auto draft = layout_;
     char& source = draft[kReviewHeight - 1 - from.y][from.x];
     if (source == '.' || source == '#') return result;
+    // 移动出生点不会改变通路，可以一次找出所有可选位置
     const bool spawn = source == 'A' || source == 'B';
-    const auto cells = spawn ? SpawnDestinations(layout_, source) : SpawnCells{};
+    const auto cells = spawn ? SpawnSpots(layout_, source) : SpawnCells{};
     for (int y = 0; y < kReviewHeight; ++y) {
       for (int x = 0; x < kReviewWidth; ++x) {
         char& target = draft[kReviewHeight - 1 - y][x];
@@ -85,8 +84,9 @@ class ReviewLevelEditor {
           result[y][x] = cells[SpawnIndex({x, y})];
           continue;
         }
+        // 工位会挡路，所以每次试移后都要还原草稿
         std::swap(source, target);
-        result[y][x] = static_cast<bool>(LoadReviewLayout(draft));
+        result[y][x] = static_cast<bool>(LoadLayout(draft));
         std::swap(source, target);
       }
     }
@@ -97,9 +97,10 @@ class ReviewLevelEditor {
   }
 
   std::unique_ptr<KitchenMap> Build() const {
-    return LoadReviewLayout(layout_);
+    return LoadLayout(layout_);
   }
 
+  // 通过地图校验后才写入存档
   bool Save(std::ostream& output) const {
     if (!Build()) return false;
     output << "KITCHEN_LAYOUT 1\n";
@@ -107,7 +108,7 @@ class ReviewLevelEditor {
     return static_cast<bool>(output);
   }
 
-  // Read into a temporary layout so a failed import preserves the draft.
+  // 先把文件读进临时布局，读错时保留当前草稿
   bool Load(std::istream& input) {
     std::string line;
     if (!ReadLine(input, &line) || line != "KITCHEN_LAYOUT 1") return false;
@@ -118,19 +119,19 @@ class ReviewLevelEditor {
     input >> std::ws;
     if (input.bad() || !input.eof()) return false;
     if (FindMarker(candidate, '8').x < 0 && !AddMissingBin(candidate)) return false;
-    if (!LoadReviewLayout(candidate)) return false;
+    if (!LoadLayout(candidate)) return false;
     layout_ = std::move(candidate);
     return true;
   }
 
  private:
-  // 旧存档里没有垃圾桶时，找一格不堵路的空地。读档不会改写原文件。
+  // 给缺少垃圾桶的旧地图找一格不挡路的空地
   static bool AddMissingBin(ReviewLayout& rows) {
     for (auto& row : rows) {
       for (char& tile : row) {
         if (tile != '.') continue;
         tile = '8';
-        if (LoadReviewLayout(rows)) return true;
+        if (LoadLayout(rows)) return true;
         tile = '.';
       }
     }
@@ -143,7 +144,7 @@ class ReviewLevelEditor {
     return true;
   }
 
-  // Validate the actual row before any unchecked access in At().
+  // 草稿可能缺列，访问格子前先检查这一行的实际长度
   bool Contains(Cell cell) const {
     return cell.x >= 0 && cell.x < kReviewWidth && cell.y >= 0 &&
            cell.y < kReviewHeight &&
@@ -157,6 +158,4 @@ class ReviewLevelEditor {
   mutable ReviewLayout preview_layout_{};
   mutable Destinations preview_result_{};
 };
-}  // namespace kitchen
-
-#endif  // TIMED_RESTAURANT_CLASSES_MAP_REVIEW_LEVEL_EDITOR_H_
+}

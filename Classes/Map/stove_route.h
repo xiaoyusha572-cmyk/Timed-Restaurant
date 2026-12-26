@@ -1,5 +1,4 @@
-#ifndef TIMED_RESTAURANT_CLASSES_MAP_STOVE_ROUTE_H_
-#define TIMED_RESTAURANT_CLASSES_MAP_STOVE_ROUTE_H_
+#pragma once
 
 #include <algorithm>
 #include <array>
@@ -13,7 +12,7 @@ namespace kitchen {
 
 constexpr double kStoveInterval = 12.0;
 
-// Display only. FoodStations owns permission to move and the retry state.
+// 移炉提示只负责显示，移动时机由工位决定
 class StoveCue {
  public:
   enum class State { Hidden, Soon, Blocked };
@@ -23,6 +22,7 @@ class StoveCue {
       return State::Hidden;
     }
     remaining_ = std::max(0.0, remaining_ - effective);
+    // 到点还没移走时显示受阻提示
     if (stage == RelocationStage::Due) return State::Blocked;
     return remaining_ <= 2.0 ? State::Soon : State::Hidden;
   }
@@ -31,7 +31,7 @@ class StoveCue {
   double remaining_ = kStoveInterval;
 };
 
-// The layout owns both endpoints. Only swap them after the map accepts a move.
+// 在烤炉和备用炉位之间切换
 inline bool UpdateStove(FoodStations& food, KitchenMap& map, ReviewLayout& rows,
                         const std::array<PlayerPosition, 2>& players) {
   StationSnapshot state{};
@@ -40,12 +40,14 @@ inline bool UpdateStove(FoodStations& food, KitchenMap& map, ReviewLayout& rows,
   const Cell target = FindMarker(rows, 'T');
   const Cell source = FindMarker(rows, '7');
   if (!map.Contains(target) || map.StationAt(source) != 7) return false;
+  // 两名厨师脚下的格子都不能用来放烤炉
   auto feet = PlayerFootprint(players[0]);
   const auto other = PlayerFootprint(players[1]);
   feet.insert(feet.end(), other.begin(), other.end());
   if (!food.BeginRelocation(7)) return false;
   const bool moved = map.MoveStation(7, target, feet) == MoveResult::Ok;
   food.FinishRelocation(7, moved);
+  // 地图允许移动后才交换两个位置的标记
   if (moved) {
     std::swap(rows[kReviewHeight - 1 - source.y][source.x],
               rows[kReviewHeight - 1 - target.y][target.x]);
@@ -53,6 +55,4 @@ inline bool UpdateStove(FoodStations& food, KitchenMap& map, ReviewLayout& rows,
   return moved;
 }
 
-}  // namespace kitchen
-
-#endif  // TIMED_RESTAURANT_CLASSES_MAP_STOVE_ROUTE_H_
+}

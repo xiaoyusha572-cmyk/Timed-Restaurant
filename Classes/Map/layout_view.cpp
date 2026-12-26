@@ -8,7 +8,7 @@ namespace screen {
 using namespace cocos2d;
 
 namespace {
-// Atlas rectangles and destination dimensions are in design points.
+// 从图集中截取图片，按场景里的尺寸摆放
 Sprite* Art(Node* parent, const char* file, Vec2 center, Size size,
             int columns = 1, int rows = 1, int index = 0, int z = 0) {
   auto* texture = Director::getInstance()->getTextureCache()->addImage(file);
@@ -23,13 +23,12 @@ Sprite* Art(Node* parent, const char* file, Vec2 center, Size size,
   return sprite;
 }
 
-// Paint on the floor layer only. Edited walls determine the light sources
-// and open passages, so neither decoration creates a second collision map.
+// 地面装饰只跟着布局绘制，不参与碰撞判断
 void DrawFloorAccents(DrawNode* floor, const ReviewLayout& layout,
                       float tile, bool night) {
   const float h = tile * kReviewHeight;
   if (!night) {
-    // The window casts three soft strips separated by narrow mullions.
+    // 窗框把阳光分成三条光带
     for (int i = 0; i < 3; ++i) {
       const float y = h - tile * (0.25f + i * 1.22f);
       for (int k = 0; k < 6; ++k) {
@@ -60,7 +59,7 @@ void DrawFloorAccents(DrawNode* floor, const ReviewLayout& layout,
       };
       if (!open(layout[row][x]) || !open(layout[row][x - 1]) ||
           !open(layout[row][x + 1])) continue;
-      // Paired brass inlays mark a walkable gap, never a wall or station.
+      // 用两侧的金色花纹标出通道
       for (float sign : {-1.f, 1.f}) {
         const float edge = tile * 0.4f * sign;
         const Color4F brass(1, 0.75f, 0.39f, 0.84f);
@@ -78,6 +77,7 @@ void DrawFloorAccents(DrawNode* floor, const ReviewLayout& layout,
   }
 }
 
+// 烤炉移走后露出的备用炉位
 void DrawStovePad(Node* board, Vec2 center, float tile, bool night, bool mini) {
   auto* pad = DrawNode::create();
   board->addChild(pad);
@@ -105,11 +105,10 @@ void DrawStovePad(Node* board, Vec2 center, float tile, bool night, bool mini) {
        night ? kPaper : kInk);
 }
 
-// Model the worktop in local 40-point cells. Only the pictogram comes
-// from the atlas; its label and bevel belong to the menu, not the room.
+// 台面按地图格子的大小绘制
 void DrawCounterTop(DrawNode* top, int id, bool night) {
   const bool food = SupplyName(id)[0] != 0;
-  // Cover only the idle drawing, leaving the live feedback layer intact.
+  // 只盖住闲置图标，保留上面的加工提示
   auto* wood = Art(top, "atelier/prep_benches.png", {0, 6}, {36, 36},
                    2, 1, night);
   if (wood) {
@@ -131,7 +130,7 @@ void DrawCounterTop(DrawNode* top, int id, bool night) {
   r.size = Size(.76f*w,.48f*w);
   icon->setTextureRect(r);
   icon->setScale((food ? 25.f : 32.f)/w);
-  // Multiply the pale backing into the worktop instead of painting a card.
+  // 让图标的浅色底融进台面
   icon->setBlendFunc(BlendFunc{backend::BlendFactor::DST_COLOR, backend::BlendFactor::ONE_MINUS_SRC_ALPHA});
 }
 
@@ -144,6 +143,7 @@ void DrawCounter(Node* board, Vec2 c, float tile, int id, bool night) {
   if (id == 10) DrawCounterTop(base, id, night);
 }
 
+// 地图符号对应的工位名称
 const char* TileTitle(char tile) {
   switch (tile) {
     case '4': return "蒸锅";
@@ -159,9 +159,10 @@ const char* TileTitle(char tile) {
     default: return SupplyName(LayoutStationId(tile));
   }
 }
-}  // namespace
+}
 
-DrawNode* MakeStoveWarning(Node* board, bool blocked) {
+// 烤炉即将移动和移动受阻时用不同颜色提醒
+DrawNode* MakeStoveHint(Node* board, bool blocked) {
   auto* mark = DrawNode::create();
   board->addChild(mark, -1);
   mark->setVisible(false);
@@ -183,15 +184,16 @@ DrawNode* MakeStoveWarning(Node* board, bool blocked) {
   return mark;
 }
 
-const char* SupplyTitle(char marker) {
+const char* SupplyText(char marker) {
   return IsSupplyMarker(marker) ? TileTitle(marker) : "";
 }
 
-void DrawMenuBackdrop(Node* scene) {
+void DrawMenuBg(Node* scene) {
   Art(scene, "atelier/shop.png", {480,360}, {960,720}, 1, 1, 0, -5);
 }
 
-void DrawLevelPreview(Node* card, const ReviewLevel& level, const Vec2& origin) {
+// 选关卡片上的地图预览
+void DrawPreview(Node* card, const ReviewLevel& level, const Vec2& origin) {
   auto* preview = Node::create();
   preview->setPosition(origin);
   card->addChild(preview, 1);
@@ -203,7 +205,8 @@ void DrawLevelPreview(Node* card, const ReviewLevel& level, const Vec2& origin) 
              std::string(level.id) == "corridors");
 }
 
-// 地图缩略图和游戏共用同一份布局。文件从上往下写，场景坐标从下往上数。
+// 预览和正式对局共用一份布局
+// 文件从上往下写，绘制时从下往上数
 void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
                 bool show_spawns, bool night, bool station_icons) {
   const bool mini = tile < 40;
@@ -217,7 +220,7 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
     board->addChild(accents);
     DrawFloorAccents(accents, layout, tile, night);
   }
-  // If the footprint is edited, render only the remaining solid tiles.
+  // 岛台被编辑过时，只画还留在原位的墙格
   const bool island = !night && layout[2].compare(4, 4, "####") == 0 &&
                       layout[3].compare(4, 4, "####") == 0;
   if (island) {
@@ -232,7 +235,7 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
     if (!Art(board, "atelier/island.png", center, {4*tile, 2*tile}))
       Panel(board, 4*tile, 2*tile, 4*tile, 2*tile, Color3B(183, 102, 74));
   }
-  // Draw contact shadows underneath the grid, never over the adjoining signs.
+  // 阴影画在格子下方，避免盖住旁边的标牌
   auto* contact = DrawNode::create();
   board->addChild(contact);
   auto* grid = DrawNode::create();
@@ -256,7 +259,7 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
       }
       if (symbol == '#') {
         if (island && x >= 4 && x < 8 && y >= 2 && y < 4) continue;
-        // Each cut-paper motif occupies exactly one wall cell, even after edits.
+        // 每个剪纸图案只占一格，编辑墙体后也不会越界
         if (night) {
           constexpr int kMotifRows[] = {1, 4, 6};
           if ((x + y) % 3 == 0) {
@@ -318,8 +321,8 @@ void DrawLayout(Node* board, const ReviewLayout& layout, float tile,
   }
 }
 
-void AttachIdleSign(Node* anchor, int id, bool night) {
-  // Keep the animated bin lid. The serving bell has its own static drawing.
+void AddIdleSign(Node* anchor, int id, bool night) {
+  // 垃圾桶有开盖动画，出餐铃也有单独的图
   if (id == 8 || id == 10) return;
   auto* top = DrawNode::create();
   anchor->addChild(top, 1);
@@ -327,7 +330,8 @@ void AttachIdleSign(Node* anchor, int id, bool night) {
   DrawCounterTop(top, id, night);
 }
 
-void KitchenBackdrop(Node* scene, bool night, bool editor) {
+// 按午市或夜市选择厨房背景
+void DrawKitchenBg(Node* scene, bool night, bool editor) {
   const auto wood = night ? Color3B(41, 32, 58) : Color3B(85, 45, 41);
   const auto rim = night ? Color3B(187, 89, 55) : Color3B(202, 124, 83);
   scene->addChild(LayerColor::create(Color4B(wood)), -8);
@@ -345,8 +349,7 @@ void KitchenBackdrop(Node* scene, bool night, bool editor) {
     return;
   }
 
-  // Fit the cabinetry and the playable floor independently at their shared
-  // toe kick. This leaves the continuous corners intact under the order rail.
+  // 橱柜和地面分别缩放，沿柜脚对齐
   const float floorHeight = kReviewHeight * kPlayTile;
   const float wallHeight = 552 - kPlayBottom - floorHeight;
   const float split = night ? .292f : .258f;
@@ -365,5 +368,5 @@ void KitchenBackdrop(Node* scene, bool night, bool editor) {
   band(start, split, kPlayBottom + floorHeight, wallHeight);
 }
 
-}  // namespace screen
-}  // namespace kitchen
+}
+}

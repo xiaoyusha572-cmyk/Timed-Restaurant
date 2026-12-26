@@ -9,7 +9,7 @@
 namespace kitchen {
 namespace {
 
-// 烤炉和蒸锅共用计时流程。readyAfter 到点可取，stopAfter 到点停止推进。
+// 烤炉和蒸锅的计时规则
 struct TimedProcess {
     Step step;
     double readyAfter;
@@ -19,10 +19,12 @@ struct TimedProcess {
     ProcessingStage active;
 };
 
+// 烤满三秒可以取走，满六秒就会烤焦
 constexpr TimedProcess kStoveProcess{
     Step::Heat, 3.0, 6.0, InteractionStatus::StartedHeating,
     InteractionStatus::StillHeating, ProcessingStage::Heating
 };
+// 蒸满四秒后停止计时
 constexpr TimedProcess kSteamerProcess{
     Step::Steam, 4.0, 4.0, InteractionStatus::StartedSteaming,
     InteractionStatus::StillSteaming, ProcessingStage::Steaming
@@ -39,17 +41,17 @@ const TimedProcess* TimedProcessFor(StationKind kind) {
 
 void RecordStep(PlateIngredient& ingredient, Step step, unsigned player) {
     auto& processing = ingredient.contributions.processing;
-    // 两份记录都预留空间，成功后同步写入当前步骤与玩家。
+    // 先给两份记录都留好空间，避免只写入其中一份
     ingredient.steps.reserve(ingredient.steps.size() + 1);
     processing.reserve(processing.size() + 1);
     ingredient.steps.push_back(step);
     processing.push_back({step, player});
 }
 
-} // namespace
+}
 
 InteractionStatus TimedLoadStatus(StationKind kind, const PlateIngredient& food) {
-    // 热加工每份只允许一次。再按食材检查加工方式和切配前置条件。
+    // 同一份食材不能重复烤或蒸
     const auto* process = TimedProcessFor(kind);
     if (!process || food.state == IngredientState::Burned ||
         std::any_of(food.steps.begin(), food.steps.end(), [](Step step) {
@@ -57,6 +59,7 @@ InteractionStatus TimedLoadStatus(StationKind kind, const PlateIngredient& food)
         })) {
         return InteractionStatus::InvalidItem;
     }
+    // 按食材判断能不能放进当前工位
     switch (food.ingredient) {
     case Ingredient::Eggplant:
     case Ingredient::Kabocha:
@@ -96,6 +99,7 @@ bool InteractionResult::Accepted() const noexcept {
     }
 }
 
+// 工位注册
 bool FoodStations::AddStation(StationId id, StationKind kind, Ingredient supplied) {
     if (id <= 0) {
         return false;
@@ -105,7 +109,7 @@ bool FoodStations::AddStation(StationId id, StationKind kind, Ingredient supplie
 }
 
 bool MenuSupplyIngredient(StationId id, Ingredient& ingredient) {
-    // 供料、地图和图标共用这组固定工位编号。
+    // 地图上的供料点编号和食材一一对应
     struct Supply {
         StationId id;
         Ingredient ingredient;
@@ -123,11 +127,12 @@ bool MenuSupplyIngredient(StationId id, Ingredient& ingredient) {
     return false;
 }
 
-bool FoodStations::AddMenuSupplyStation(StationId id) {
+bool FoodStations::AddMenuSupply(StationId id) {
     Ingredient ingredient{};
     return MenuSupplyIngredient(id, ingredient) && AddStation(id, StationKind::Supply, ingredient);
 }
 
+// 设置工位两次移动之间的间隔
 bool FoodStations::EnableRelocation(StationId id, double intervalSeconds) {
     const auto found = stations_.find(id);
     if (found == stations_.end() || found->second.relocationInterval > 0.0 ||
@@ -149,7 +154,7 @@ bool FoodStations::BeginRelocation(StationId id) {
         station.moving) {
         return false;
     }
-    // 只锁定当前工位的交互。地图移动时仍使用同一编号和内部状态。
+    // 移动时暂时锁定工位，炉里的食材仍然保留
     station.moving = true;
     return true;
 }
@@ -178,7 +183,7 @@ ItemId FoodStations::CreateItem(bool isPlate, Plate contents) {
 }
 
 InteractionResult FoodStations::TryInteract(const InteractionRequest& request) {
-    // 核对请求携带的物品编号，防止双人交互后旧请求重复操作同一物品。
+    // 核对玩家当前的持物，防止同一件物品被取走两次
     if (request.playerIndex >= hands_.size()) {
         return {InteractionStatus::InvalidHand, kNoFoodItem};
     }
@@ -197,7 +202,7 @@ InteractionResult FoodStations::TryInteract(const InteractionRequest& request) {
     switch (station.kind) {
     case StationKind::Supply: {
         if (hand != kNoFoodItem) {
-            // 只有同种生料能放回供料点，放回后销毁这份物品及其记录。
+            // 生料只能放回对应的供应点
             const auto* ingredient = GetIngredient(hand);
             if (!ingredient || ingredient->state != IngredientState::Raw ||
                 ingredient->ingredient != station.supplied) {
@@ -231,7 +236,7 @@ InteractionResult FoodStations::TryInteract(const InteractionRequest& request) {
 }
 
 InteractionStatus FoodStations::UseCuttingBoard(Station& station, ItemId& hand, unsigned player) {
-    // 有持物时先放生料。空手可以切配，切完后再空手取回。
+    // 先把生料放上砧板，空手时才能切菜
     if (hand != kNoFoodItem) {
         if (station.item != kNoFoodItem) {
             return InteractionStatus::StationOccupied;
@@ -249,7 +254,7 @@ InteractionStatus FoodStations::UseCuttingBoard(Station& station, ItemId& hand, 
     }
     auto& ingredient = items_.at(station.item).contents.front();
     if (ingredient.state == IngredientState::Raw) {
-        // 第二次操作完成切配，留在砧板上的成品可以由任一玩家取走。
+        // 切配分记给动刀的人，切好的食材可以让队友拿走
         RecordStep(ingredient, Step::Chop, player);
         ingredient.state = IngredientState::Prepared;
         return InteractionStatus::Chopped;
@@ -259,6 +264,7 @@ InteractionStatus FoodStations::UseCuttingBoard(Station& station, ItemId& hand, 
     return InteractionStatus::Taken;
 }
 
+// 烤炉和蒸锅的放料与取料
 InteractionStatus FoodStations::UseTimedStation(Station& station, ItemId& hand, unsigned player) {
     const auto& process = *TimedProcessFor(station.kind);
     if (hand != kNoFoodItem) {
@@ -275,7 +281,7 @@ InteractionStatus FoodStations::UseTimedStation(Station& station, ItemId& hand, 
         }
         station.item = hand;
         station.elapsed = 0.0;
-        // 完成时把加工贡献记给成功启动的人，熟后允许另一名玩家取走。
+        // 加工分记给放料的人，换人取走也不变
         station.processingPlayer = player;
         hand = kNoFoodItem;
         return status;
@@ -286,7 +292,7 @@ InteractionStatus FoodStations::UseTimedStation(Station& station, ItemId& hand, 
     if (station.elapsed < process.readyAfter) {
         return process.waiting;
     }
-    // 焦食仍留在工位，可取回后交给垃圾桶处理。
+    // 烤焦的食物要先取走，再丢进垃圾桶
     hand = station.item;
     station.item = kNoFoodItem;
     station.elapsed = 0.0;
@@ -294,6 +300,7 @@ InteractionStatus FoodStations::UseTimedStation(Station& station, ItemId& hand, 
         ? InteractionStatus::TakenBurned : InteractionStatus::Taken;
 }
 
+// 装盘台的取放规则
 InteractionStatus FoodStations::UsePlating(Station& station, ItemId& hand, unsigned player) {
     if (hand == kNoFoodItem) {
         if (station.item == kNoFoodItem) {
@@ -309,7 +316,8 @@ InteractionStatus FoodStations::UsePlating(Station& station, ItemId& hand, unsig
         return InteractionStatus::InvalidItem;
     }
     if (item.isPlate || state == IngredientState::Raw) {
-        // 空台可以暂放整盘或生料。暂放与取回都保留原编号及贡献记录。
+        // 空台可以暂放生料或整盘菜
+        // 暂放时沿用原编号，不计装盘分
         if (station.item != kNoFoodItem) {
             return InteractionStatus::StationOccupied;
         }
@@ -326,7 +334,7 @@ InteractionStatus FoodStations::UsePlating(Station& station, ItemId& hand, unsig
         }
         occupant.contents.push_back(item.contents.front());
     }
-    // 加工好的食材首次入盘时记录装盘人，并消耗原先的单份物品编号。
+    // 食材真正入盘时才记下装盘人
     items_.at(station.item).contents.back().contributions.platedBy = static_cast<int>(player);
     items_.erase(hand);
     hand = kNoFoodItem;
@@ -334,7 +342,7 @@ InteractionStatus FoodStations::UsePlating(Station& station, ItemId& hand, unsig
 }
 
 void FoodStations::Advance(double effectiveSeconds) {
-    // 加工和移位共用订单模块给出的有效时间，暂停时两者都停止计时。
+    // 加工和移炉都按本局实际经过的时间计时
     if (!std::isfinite(effectiveSeconds) || effectiveSeconds <= 0.0) {
         return;
     }
@@ -347,7 +355,7 @@ void FoodStations::Advance(double effectiveSeconds) {
         }
         const double next = std::min(process->stopAfter, station.elapsed + effectiveSeconds);
         auto& food = items_.at(station.item).contents.front();
-        // 跨过两个阈值时，仍先记录完成加热，再标记烧焦。
+        // 一帧跨过两个时间点时，先记录烤熟，再判断有没有烤焦
         if (station.elapsed < process->readyAfter && next >= process->readyAfter) {
             RecordStep(food, process->step, station.processingPlayer);
             food.state = IngredientState::Prepared;
@@ -369,7 +377,7 @@ void FoodStations::Reset() {
         entry.second.moving = false;
         entry.second.processingPlayer = 0;
     }
-    // 保留递增编号，避免重开后把旧物品编号认成新物品。
+    // 重开后继续使用新编号，避免认错上一局的物品
 }
 
 bool FoodStations::ReadStation(StationId id, StationSnapshot& snapshot) const {
@@ -378,7 +386,7 @@ bool FoodStations::ReadStation(StationId id, StationSnapshot& snapshot) const {
         return false;
     }
     const auto& station = found->second;
-    // 加工和移位是独立状态，同一座炉可以一边加工一边等待移位。
+    // 移炉和加工分开记录，等候移位时仍能继续加热
     snapshot = {station.kind, station.item, ProcessingStage::Idle, 0.0,
                 RelocationStage::Fixed, station.supplied, false};
     if (station.relocationInterval > 0.0) {
@@ -426,8 +434,8 @@ const Plate* FoodStations::GetPlate(ItemId id) const {
     return found != items_.end() && found->second.isPlate ? &found->second.contents : nullptr;
 }
 
-bool FoodStations::ConsumeServedPlate(unsigned playerIndex, ItemId id) {
-    // 菜谱和订单由 C 判定。这里再次确认持盘人，只收走仍在其手上的有效餐盘。
+bool FoodStations::ConsumePlate(unsigned playerIndex, ItemId id) {
+    // 收盘前再确认一次，防止收走已经转交给队友的餐盘
     if (playerIndex >= hands_.size() || hands_[playerIndex] != id || !GetPlate(id)) {
         return false;
     }
@@ -436,4 +444,4 @@ bool FoodStations::ConsumeServedPlate(unsigned playerIndex, ItemId id) {
     return true;
 }
 
-} // namespace kitchen
+}

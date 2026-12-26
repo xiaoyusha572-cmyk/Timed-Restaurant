@@ -19,14 +19,16 @@ void Fill(DrawNode* draw, float x, float y, float w, float h,
   draw->drawSolidRect({x, y}, {x + w, y + h}, Color4F(color));
 }
 
-}  // namespace
+}
 
+// 选关页和编辑器共用这层背景
 Scene* Background() {
   auto* scene = Scene::create();
   scene->addChild(LayerColor::create(Color4B(kInk)), -10);
   return scene;
 }
 
+// 把创建文字的步骤放在一起，各页面只需指定内容和位置
 Label* Text(Node* parent, const std::string& value, float size, float x, float y,
             const Color3B& color, float anchor_x) {
 #if (CC_TARGET_PLATFORM == CC_PLATFORM_WIN32)
@@ -56,6 +58,7 @@ void Panel(Node* parent, float x, float y, float width, float height,
   parent->addChild(shape);
 }
 
+// 按钮的文字和底图共用一个点击区域
 MenuItem* Button(Node* parent, const std::string& title, float x, float y,
                  float width, const Color3B& fill,
                  const std::function<void()>& activate) {
@@ -92,19 +95,21 @@ const char* LevelTitle(const ReviewLevel& level) {
   return level.name;
 }
 
-}  // namespace screen
+}
 
+// 正式关卡和编辑器试玩共用的游戏入口
 cocos2d::Scene* CreateKitchenScene(const ReviewLevel& level, bool trial) {
   auto* scene = screen::Background();
-  AttachInputProbe(scene, true, &level, trial);
+  InitSession(scene, true, &level, trial);
   return scene;
 }
 
+// 选关时可以切换单人和双人模式
 cocos2d::Scene* CreateLevelMenu(bool solo) {
   using namespace cocos2d;
   using namespace screen;
   auto* scene = Background();
-  DrawMenuBackdrop(scene);
+  DrawMenuBg(scene);
   auto* title = Label::createWithSystemFont("Timed Restaurant", "Georgia", 39);
   title->setPosition(480, 630);
   title->setColor(Color3B(255, 226, 159));
@@ -118,7 +123,8 @@ cocos2d::Scene* CreateLevelMenu(bool solo) {
   });
 #endif
 
-  auto levels = ReviewLevels();
+  // 把模式写进这次选用的关卡副本，保留原来的地图
+  auto levels = Levels();
   for (auto& level : levels) level.solo = solo;
   auto switchMode = [solo]() {
     Director::getInstance()->replaceScene(CreateLevelMenu(!solo));
@@ -127,6 +133,7 @@ cocos2d::Scene* CreateLevelMenu(bool solo) {
          [solo, switchMode]() { if (!solo) switchMode(); });
   Button(scene, "双人模式", 568, 465, 160, solo ? kPaper : kGold,
          [solo, switchMode]() { if (solo) switchMode(); });
+  // 鼠标和键盘可能同时触发开始，只切换一次场景
   auto entering = std::make_shared<bool>(false);
   auto open = [entering, levels](unsigned index, bool edit) {
     if (*entering) return;
@@ -137,6 +144,7 @@ cocos2d::Scene* CreateLevelMenu(bool solo) {
   };
   std::array<Node*, 2> cards{};
   std::array<Node*, 2> rings{};
+  // 每张关卡卡片都按当前模式显示地图和最高分
   for (unsigned i = 0; i < levels.size(); ++i) {
     auto* card = Node::create();
     cards[i] = card;
@@ -156,12 +164,13 @@ cocos2d::Scene* CreateLevelMenu(bool solo) {
     Text(card, i ? "02" : "01", 17, 43, 378, kPaper);
     Text(card, LevelTitle(levels[i]), 23, 74, 378, accent, 0);
     Text(card, i ? "灯笼夜市 · 进阶" : "暖阳午市 · 入门", 16, 342, 378, accent);
-    DrawLevelPreview(card, levels[i], {24, 166});
+    DrawPreview(card, levels[i], {24, 166});
     DrawLevelRecord(card, levels[i], accent);
     Button(card, "开始游戏  " + std::to_string(i + 1), 137, 112, 226,
            kGold, [i, open]() { open(i, false); });
     Button(card, "编辑地图", 336, 112, 144, kMint, [i, open]() { open(i, true); });
   }
+  // 鼠标和方向键共用同一个选中位置
   auto selected = std::make_shared<unsigned>(0);
   auto select = [cards, rings, selected](unsigned choice) {
     *selected = choice;
@@ -204,4 +213,4 @@ cocos2d::Scene* CreateLevelMenu(bool solo) {
   return scene;
 }
 
-}  // namespace kitchen
+}

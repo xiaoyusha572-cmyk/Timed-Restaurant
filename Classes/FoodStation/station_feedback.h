@@ -19,13 +19,13 @@ class Vec2;
 namespace kitchen {
 struct StationActionFeedback;
 
-// 选关、地图编辑器和局内显示共用正式食材图集。
+// 选关预览和正式对局共用同一套食材图
 bool DrawSupplyArt(cocos2d::Node& parent, StationId id,
                    const cocos2d::Vec2& position, float size);
 bool DrawDishArt(cocos2d::Node& parent, const Recipe& recipe,
                  const cocos2d::Vec2& position, float size);
 
-// Each scene owns its sounds. Interface cues can still play while paused.
+// 游戏暂停时仍然允许播放按键音
 class KitchenAudio {
  public:
   enum class Scope { Gameplay, Interface };
@@ -45,7 +45,7 @@ class KitchenAudio {
   bool IsMuted() const { return muted_; }
 
  private:
-  // 让脚步、取放、切菜等短音可以同时响，炉锅的循环声单独保留。
+  // 短音轮流使用四个播放器，尽量避免相互打断
   std::array<WavEffect, 4> one_shots_;
   std::size_t next_voice_ = 0;
   std::unordered_map<std::string, std::chrono::steady_clock::time_point> last_played_;
@@ -55,12 +55,12 @@ class KitchenAudio {
   bool muted_ = false;
 };
 
-// Nodes belong to the current scene.
-class StationFeedbackView {
+// 工位和手持物的画面跟随当前场景释放
+class StationView {
  public:
-  StationFeedbackView(cocos2d::Node* station_layer,
-                      const std::array<cocos2d::Node*, 2>& carries,
-                      const std::array<cocos2d::Node*, 2>& players);
+  StationView(cocos2d::Node* station_layer,
+              const std::array<cocos2d::Node*, 2>& carries,
+              const std::array<cocos2d::Node*, 2>& players);
 
   void Refresh(const FoodStations& food, const std::array<ItemId, 2>& hands);
   void Interact(unsigned player, const StationActionFeedback& event);
@@ -71,6 +71,7 @@ class StationFeedbackView {
 
  private:
   struct StationArt {
+    // 记下上一次画出的状态，方便判断是否需要重画
     cocos2d::DrawNode* drawing = nullptr;
     cocos2d::DrawNode* effects = nullptr;
     cocos2d::Node* food = nullptr;
@@ -99,4 +100,4 @@ class StationFeedbackView {
   double time_ = 0;
   bool move_warning_ = false;
 };
-}  // namespace kitchen
+}

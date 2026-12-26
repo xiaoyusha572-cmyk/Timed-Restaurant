@@ -26,27 +26,27 @@ constexpr Binding kGameKeys[] = {
     {kVK_UpArrow, Key::KEY_UP_ARROW},
     {kVK_DownArrow, Key::KEY_DOWN_ARROW},
     {kVK_Escape, Key::KEY_ESCAPE}};
-NSTextInputContext* NoTextInputContext(id, SEL) {
+// 关闭游戏视图的文字输入
+NSTextInputContext* NoTextInput(id, SEL) {
   return nil;
 }
 
-Class GameInputViewClass(Class base) {
-  // Limit the override to the game's view instance, without changing GLFW.
+Class KeyViewClass(Class base) {
+  // 只改游戏窗口的输入方式，其他窗口仍然可以打字
   static Class subclass = [base]() {
     Class result = objc_allocateClassPair(base, "KitchenKeyboardView", 0);
     if (!result) return static_cast<Class>(Nil);
     class_addMethod(result, @selector(inputContext),
-                    reinterpret_cast<IMP>(NoTextInputContext), "@@:");
+                    reinterpret_cast<IMP>(NoTextInput), "@@:");
     objc_registerClassPair(result);
     return result;
   }();
   return class_getSuperclass(subclass) == base ? subclass : Nil;
 }
-}  // namespace
+}
 
-// Use the existing window on the same Space. AppKit's native full-screen
-// transition stretches a snapshot before Cocos applies its 4:3 viewport.
-void ToggleKitchenFullscreen() {
+// 在原窗口切换全屏，避免切换时画面被拉宽
+void ToggleFullscreen() {
   auto* view = static_cast<cocos2d::GLViewImpl*>(
       cocos2d::Director::getInstance()->getOpenGLView());
   NSWindow* window = view ? view->getCocoaWindow() : nil;
@@ -95,9 +95,8 @@ void ToggleKitchenFullscreen() {
   });
 }
 
-// Drain outstanding frame callbacks before Director destroys Metal state.
-// No wait on a normal frame, scene switch, or loss of focus.
-void FinishKitchenFrames() {
+// 退出前等绘制结束，防止回调访问已经释放的资源
+void WaitForFrames() {
 #ifdef CC_USE_METAL
   auto* device = static_cast<cocos2d::backend::DeviceMTL*>(
       cocos2d::backend::Device::getInstance());
@@ -116,12 +115,12 @@ void InstallGameKeys(cocos2d::Scene* scene,
   if (!window) return;
   NSView* view = window.contentView;
   Class original = view ? object_getClass(view) : Nil;
-  Class keyboard_view = original ? GameInputViewClass(original) : Nil;
+  Class keyboard_view = original ? KeyViewClass(original) : Nil;
   if (keyboard_view) {
     [[view inputContext] discardMarkedText];
     object_setClass(view, keyboard_view);
   }
-  // Handle gameplay keys before Cocoa can pass them to the input method.
+  // 游戏按键先交给场景处理，避免输入法截走按键
   __block std::bitset<128> held;
   id monitor = [NSEvent
       addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp
@@ -143,6 +142,7 @@ void InstallGameKeys(cocos2d::Scene* scene,
         }
         return event;
       }];
+  // 窗口失去焦点时清空按键状态
   auto* center = [NSNotificationCenter defaultCenter];
   id observer = [center addObserverForName:NSWindowDidResignKeyNotification
                                    object:window
@@ -151,6 +151,7 @@ void InstallGameKeys(cocos2d::Scene* scene,
                                  held.reset();
                                  clear();
                                }];
+  // 离开场景时恢复原来的输入方式，移除本次监听
   const auto previous = scene->getOnExitCallback();
   scene->setOnExitCallback([monitor, center, observer, previous, view, original, keyboard_view]() {
     if (keyboard_view && object_getClass(view) == keyboard_view)
@@ -160,4 +161,4 @@ void InstallGameKeys(cocos2d::Scene* scene,
     if (previous) previous();
   });
 }
-}  // namespace kitchen
+}

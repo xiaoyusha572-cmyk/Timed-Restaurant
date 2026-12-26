@@ -6,33 +6,33 @@
 namespace {
 using namespace kitchen;
 
-// Compare the UI preview with a real move followed by the save validator.
-void CheckMoves(ReviewLevelEditor& editor, Cell from) {
+// 把预览结果和实际移动后的保存结果逐格对比
+void CheckMoves(LevelEditor& editor, Cell from) {
   const auto original = editor.Layout();
   const auto preview = editor.PreviewMove(from);
   assert(preview == editor.PreviewMove(from));
   for (int y = 0; y < kReviewHeight; ++y) {
     for (int x = 0; x < kReviewWidth; ++x) {
-      ReviewLevelEditor copy({"test", "test", original});
+      LevelEditor copy({"test", "test", original});
       const bool legal = copy.MoveMarker(from, {x, y}) && copy.Build();
       assert(legal == preview[y][x]);
     }
   }
   assert(original == editor.Layout());
 }
-}  // namespace
+}
 
 int main() {
   using namespace kitchen;
-  for (const auto& level : ReviewLevels()) {
-    ReviewLevelEditor editor(level);
+  for (const auto& level : Levels()) {
+    LevelEditor editor(level);
     std::stringstream file;
     assert(editor.Save(file));
-    // A draft can come directly from a level, bypassing the file loader.
+    // 直接从关卡建草稿时也要检查布局
     for (int width : {13, 0, 3}) {
       auto rows = level.layout;
       rows[1] = std::string(width, '.');
-      ReviewLevelEditor bad({"bad", "bad", rows});
+      LevelEditor bad({"bad", "bad", rows});
       const Cell end{11, 4};
       assert(!bad.SetWall(end, true));
       assert(!bad.ToggleSteamer(end));
@@ -53,12 +53,12 @@ int main() {
     auto missing_stove = level.layout;
     const auto oven = FindMarker(missing_stove, '7');
     missing_stove[kReviewHeight - 1 - oven.y][oven.x] = '.';
-    assert(!LoadReviewLayout(missing_stove));
-    assert(SpawnDestinations(missing_stove, 'A').none());
+    assert(!LoadLayout(missing_stove));
+    assert(SpawnSpots(missing_stove, 'A').none());
     auto duplicate = level.layout;
     duplicate[1][1] = 'P';
-    assert(!LoadReviewLayout(duplicate));
-    ReviewLevelEditor moved(level);
+    assert(!LoadLayout(duplicate));
+    LevelEditor moved(level);
     assert(moved.MoveMarker(pad, {1, 4}));
     std::stringstream saved;
     assert(moved.Save(saved) && moved.Load(saved));
@@ -66,7 +66,7 @@ int main() {
     assert(moved.Build()->Walkable(pad));
     auto legacy = level.layout;
     legacy[kReviewHeight - 1 - pad.y][pad.x] = '.';
-    assert(LoadReviewLayout(legacy));
+    assert(LoadLayout(legacy));
     CheckMoves(editor, {-1, 0});
     const Cell board = FindMarker(level.layout, '6');
     CheckMoves(editor, board);
@@ -80,31 +80,30 @@ int main() {
     CheckMoves(editor, board);
     CheckMoves(editor, {1, 4});
   }
-  ReviewLevelEditor corridor(ReviewLevels()[1]);
+  LevelEditor corridor(Levels()[1]);
   const auto from = FindMarker(corridor.Layout(), 'C');
   assert(!corridor.PreviewMove(from)[2][5]);
-  // Open a second crossing without changing the selected supply.
+  // 打开第二条通道，保留原来选中的供料点
   assert(corridor.SetWall({5, 3}, false));
   assert(corridor.PreviewMove(from)[2][5]);
   assert(corridor.SetWall({5, 3}, true));
   assert(!corridor.PreviewMove(from)[2][5]);
-  // Only P1 can reach all stations. Never infer reachability for isolated P2.
+  // 单独检查 P2 能不能到达工位，防止漏掉被困住的玩家
   const ReviewLayout split{{"123679S.....", "............", "A...........",
                             "############", "B...........", "............"}};
-  assert(!LoadReviewLayout(split));
-  ReviewLevelEditor isolated({"split", "split", split});
+  assert(!LoadLayout(split));
+  LevelEditor isolated({"split", "split", split});
   const auto trapped = FindMarker(split, 'B');
   CheckMoves(isolated, trapped);
   CheckMoves(isolated, FindMarker(split, 'A'));
   assert(isolated.PreviewMove(trapped)[3][1]);
   assert(!isolated.PreviewMove(trapped)[0][1]);
 
-  // A doorway may close only when the stove reaches its other endpoint.
-  // Check the optimized preview against a complete move/build for each cell.
-  for (const auto& level : ReviewLevels()) {
+  // 烤炉换到另一头时可能堵住门口，两个位置都要试
+  for (const auto& level : Levels()) {
     for (int y = 0; y < kReviewHeight; ++y) {
       for (int x = 0; x < kReviewWidth; ++x) {
-        ReviewLevelEditor draft(level);
+        LevelEditor draft(level);
         if (!draft.SetWall({x, y}, true)) continue;
         CheckMoves(draft, FindMarker(level.layout, 'A'));
         CheckMoves(draft, FindMarker(level.layout, 'B'));

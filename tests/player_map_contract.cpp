@@ -13,12 +13,13 @@ using kitchen::Facing;
 using kitchen::KitchenMap;
 using kitchen::MoveResult;
 using kitchen::Player;
+// 在小地图上检查按键状态和工位位置
 int main() {
   DualInput input;
   const Player a = Player::One, b = Player::Two;
   input.Set(a, Action::Right, true);
   input.Set(b, Action::Up, true);
-  input.SetPaused(false);  // Reapplying the current state preserves held keys.
+  input.SetPaused(false);  // 重复设置相同的暂停状态时，已经按住的键要保留
   input.Set(a, Action::Right, false);
   assert(input.Movement(a).x == 0 && input.Movement(b).y == 1);
   input.Set(b, Action::Interact, true);

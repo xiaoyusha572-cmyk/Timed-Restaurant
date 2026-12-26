@@ -1,27 +1,4 @@
-/****************************************************************************
- Copyright (c) 2017-2018 Xiamen Yaji Software Co., Ltd.
-
- http://www.cocos2d-x.org
-
- Permission is hereby granted, free of charge, to any person obtaining a copy
- of this software and associated documentation files (the "Software"), to deal
- in the Software without restriction, including without limitation the rights
- to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- copies of the Software, and to permit persons to whom the Software is
- furnished to do so, subject to the following conditions:
-
- The above copyright notice and this permission notice shall be included in
- all copies or substantial portions of the Software.
-
- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
- THE SOFTWARE.
- ****************************************************************************/
-
+// 这是早期测试按键和炉子计时的场景
 #include "HelloWorldScene.h"
 #include <memory>
 
@@ -29,17 +6,14 @@ USING_NS_CC;
 
 Scene *HelloWorld::createScene() { return HelloWorld::create(); }
 
-// Print useful error message instead of segfaulting when files are not there.
+// 图片或字体没加载成功时，打印出缺少的文件名
 static void problemLoading(const char *filename) {
   printf("Error while loading: %s\n", filename);
   printf("Depending on how you compiled you might have to add 'Resources/' in "
          "front of filenames in HelloWorldScene.cpp\n");
 }
 
-// on "init" you need to initialize your instance
 bool HelloWorld::init() {
-  //////////////////////////////
-  // 1. super init first
   if (!Scene::init()) {
     return false;
   }
@@ -47,11 +21,7 @@ bool HelloWorld::init() {
   auto visibleSize = Director::getInstance()->getVisibleSize();
   Vec2 origin = Director::getInstance()->getVisibleOrigin();
 
-  /////////////////////////////
-  // 2. add a menu item with "X" image, which is clicked to quit the program
-  //    you may modify it.
-
-  // add a "close" icon to exit the progress. it's an autorelease object
+  // 在窗口右下角放一个退出按钮
   auto closeItem =
       MenuItemImage::create("CloseNormal.png", "CloseSelected.png",
                             CC_CALLBACK_1(HelloWorld::menuCloseCallback, this));
@@ -66,28 +36,21 @@ bool HelloWorld::init() {
     closeItem->setPosition(Vec2(x, y));
   }
 
-  // create menu, it's an autorelease object
   auto menu = Menu::create(closeItem, NULL);
   menu->setPosition(Vec2::ZERO);
   this->addChild(menu, 1);
 
-  /////////////////////////////
-  // 3. add your codes below...
-
-  // add a label shows "Kitchen Game"
-  // create and initialize a label
+  // 炉子的状态显示在屏幕中间
 
   auto label =
       Label::createWithTTF("Stove: Empty", "fonts/Marker Felt.ttf", 24);
   if (label == nullptr) {
     problemLoading("'fonts/Marker Felt.ttf'");
   } else {
-    // position the label on the center of the screen
     label->setPosition(
         Vec2(origin.x + visibleSize.width / 2,
              origin.y + visibleSize.height - label->getContentSize().height));
 
-    // add the label as a child to this layer
     this->addChild(label, 1);
     struct Stove {
       enum class Stage { Empty, Cooking, Cooked, Burned };
@@ -98,13 +61,14 @@ bool HelloWorld::init() {
     using Stage = Stove::Stage;
     auto stove = std::make_shared<Stove>();
 
-    // 每帧累加加热时间，到了阈值就更新炉子状态。
+    // 加热满三秒就能装盘，再等三秒就会烤焦
     auto advanceHeat = [stove, label](float dt) {
       if (stove->stage != Stage::Cooking && stove->stage != Stage::Cooked) {
         return;
       }
       stove->elapsed += dt;
 
+      // 一帧可能跨过两个时间点，所以先判断有没有烤焦
       if (stove->elapsed >= 6.0f) {
         stove->stage = Stage::Burned;
         label->setString("Burned! Press 2 to discard");
@@ -115,6 +79,7 @@ bool HelloWorld::init() {
     };
     this->schedule(advanceHeat, "stove-demo-timer");
 
+    // 松开数字键 1 开始加热，松开 2 处理炉里的食物
     using Key = EventKeyboard::KeyCode;
     auto keyboard = EventListenerKeyboard::create();
     keyboard->onKeyReleased = [stove, label](Key key, Event *) {
@@ -154,30 +119,22 @@ bool HelloWorld::init() {
                                                                        this);
   }
 
-  // add "HelloWorld" splash screen"
+  // 测试背景放在文字和按钮下面
   auto sprite = Sprite::create("HelloWorld.png");
   if (sprite == nullptr) {
     problemLoading("'HelloWorld.png'");
   } else {
-    // position the sprite on the center of the screen
     sprite->setPosition(Vec2(visibleSize.width / 2 + origin.x,
                              visibleSize.height / 2 + origin.y));
 
-    // add the sprite as a child to this layer
     this->addChild(sprite, 0);
   }
   return true;
 }
 
 void HelloWorld::menuCloseCallback(Ref *pSender) {
-  // Close the cocos2d-x game scene and quit the application
   Director::getInstance()->end();
 
-  /*To navigate back to native iOS screen(if present) without quitting the
-   * application  ,do not use Director::getInstance()->end() as given
-   * above,instead trigger a custom event created in RootViewController.mm as
-   * below*/
-
-  // EventCustom customEndEvent("game_scene_close_event");
-  //_eventDispatcher->dispatchEvent(&customEndEvent);
 }
+
+// 模板版权和许可见 licenses/LICENSE_cocos2d-x-template.txt

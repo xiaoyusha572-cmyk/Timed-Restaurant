@@ -1,5 +1,4 @@
-#ifndef TIMED_RESTAURANT_CLASSES_MAP_REVIEW_LEVELS_H_
-#define TIMED_RESTAURANT_CLASSES_MAP_REVIEW_LEVELS_H_
+#pragma once
 
 #include <array>
 #include <bitset>
@@ -18,7 +17,8 @@ using ReviewLayout = std::array<std::string, kReviewHeight>;
 
 constexpr int kSecondPlatingId = 12;
 
-// A/B are player spawns. Multi-digit station IDs occupy one cell too.
+// 两个出生点分别用 A 和 B 表示
+// 两位数的工位编号也只占一个格子
 inline int LayoutStationId(char marker) {
   if (marker == 'P') return kSecondPlatingId;
   if (marker == 'S') return 10;
@@ -42,7 +42,7 @@ inline bool IsSupplyMarker(char marker) {
          marker == '5' || marker == 'C';
 }
 
-// Row-major, bottom-left origin, matching KitchenMap coordinates.
+// 从左下角开始逐行标记可用的出生点
 using SpawnCells = std::bitset<kReviewWidth * kReviewHeight>;
 
 inline int SpawnIndex(Cell cell) {
@@ -50,8 +50,8 @@ inline int SpawnIndex(Cell cell) {
 }
 
 namespace layout_detail {
-// Analyze geometry separately from spawn validity: an editor must be able
-// to repair a spawn that is stranded in an otherwise legal draft.
+// 先找出能走到各个工位的空地，再检查出生点
+// 这样就能在编辑器里修复被困住的出生点
 inline std::unique_ptr<KitchenMap> Analyze(const ReviewLayout& rows,
                                            SpawnCells& eligible) {
   eligible.reset();
@@ -61,6 +61,7 @@ inline std::unique_ptr<KitchenMap> Analyze(const ReviewLayout& rows,
   std::array<bool, 2> spawned{};
   std::vector<int> tiles;
   tiles.reserve(kReviewWidth * kReviewHeight);
+  // 把文件里的行号换成从下往上数的地图坐标
   for (int y = 0; y < kReviewHeight; ++y) {
     const auto& row = rows[kReviewHeight - 1 - y];
     if (row.size() != kReviewWidth) return nullptr;
@@ -87,15 +88,15 @@ inline std::unique_ptr<KitchenMap> Analyze(const ReviewLayout& rows,
       KitchenMap::Create(kReviewWidth, kReviewHeight, std::move(tiles), spawns);
   if (!map) return nullptr;
 
-  // A component shares one set of reachable stations. Reuse the BFS
-  // queue as its member list, including components with no current spawn.
+  // 用广度优先搜索找出互相连通的空地
+  // 同一片空地能到达的工位相同，只需检查一遍
   SpawnCells visited;
   std::array<Cell, kReviewWidth * kReviewHeight> frontier;
   for (int start = 0; start < kReviewWidth * kReviewHeight; ++start) {
     const Cell seed{start % kReviewWidth, start / kReviewWidth};
     if (visited[start] || !map->Walkable(seed)) continue;
     std::bitset<kSecondPlatingId + 1> reachable;
-    // Mark on enqueue: at most one entry per cell.
+    // 格子入队时就标记，避免重复入队
     std::size_t tail = 0;
     frontier[tail++] = seed;
     visited.set(start);
@@ -125,7 +126,7 @@ inline std::unique_ptr<KitchenMap> Analyze(const ReviewLayout& rows,
 inline bool BothEligible(const KitchenMap& map, const SpawnCells& cells) {
   return cells[SpawnIndex(map.Spawn(0))] && cells[SpawnIndex(map.Spawn(1))];
 }
-}  // namespace layout_detail
+}
 
 inline std::unique_ptr<KitchenMap> BuildLayout(const ReviewLayout& rows) {
   SpawnCells cells;
@@ -151,7 +152,8 @@ inline std::unique_ptr<KitchenMap> AnalyzeRoute(const ReviewLayout& rows,
   const Cell target = FindMarker(rows, 'T');
   if (!map->Contains(target)) return map;
   if (FindMarker(rows, '8').x < 0) return nullptr;
-  // T is walkable. Validate both arrangements before accepting the draft.
+  // 备用炉位平时可以走人
+  // 烤炉移过去以后也要保证通路畅通
   auto alternate = rows;
   const Cell stove = FindMarker(rows, '7');
   if (!map->Contains(stove)) return nullptr;
@@ -160,20 +162,21 @@ inline std::unique_ptr<KitchenMap> AnalyzeRoute(const ReviewLayout& rows,
   alternate[kReviewHeight - 1 - stove.y][stove.x] = '.';
   SpawnCells moved;
   if (!Analyze(alternate, moved)) return nullptr;
+  // 只保留移炉前后都能到达所有工位的出生点
   cells &= moved;
   return map;
 }
-}  // namespace layout_detail
+}
 
-inline std::unique_ptr<KitchenMap> LoadReviewLayout(const ReviewLayout& rows) {
+inline std::unique_ptr<KitchenMap> LoadLayout(const ReviewLayout& rows) {
   SpawnCells cells;
   auto map = layout_detail::AnalyzeRoute(rows, cells);
   if (!map || !layout_detail::BothEligible(*map, cells)) return nullptr;
   return map;
 }
 
-// Moving one spawn never changes walkability. The other must remain legal.
-inline SpawnCells SpawnDestinations(const ReviewLayout& rows, char marker) {
+// 移动一个出生点时，另一个出生点仍要能走到所有工位
+inline SpawnCells SpawnSpots(const ReviewLayout& rows, char marker) {
   SpawnCells cells;
   const auto map = layout_detail::AnalyzeRoute(rows, cells);
   if (!map || (marker != 'A' && marker != 'B') ||
@@ -185,10 +188,11 @@ struct ReviewLevel {
   const char* id;
   const char* name;
   ReviewLayout layout;
-  bool solo = false;  // 只决定这局的玩法，不写进地图存档。
+  bool solo = false;  // 只影响本局人数，不写进地图存档
 };
 
-inline const std::array<ReviewLevel, 2>& ReviewLevels() {
+// 中央岛台和错位通道的初始布局
+inline const std::array<ReviewLevel, 2>& Levels() {
   static const std::array<ReviewLevel, 2> levels{{
       {"island",
        "Central Island",
@@ -202,12 +206,11 @@ inline const std::array<ReviewLevel, 2>& ReviewLevels() {
   return levels;
 }
 
-inline std::unique_ptr<KitchenMap> LoadReviewLevel(const std::string& id) {
-  for (const auto& level : ReviewLevels()) {
-    if (level.id == id) return LoadReviewLayout(level.layout);
+// 按关卡编号查找地图
+inline std::unique_ptr<KitchenMap> LoadLevel(const std::string& id) {
+  for (const auto& level : Levels()) {
+    if (level.id == id) return LoadLayout(level.layout);
   }
   return nullptr;
 }
-}  // namespace kitchen
-
-#endif  // TIMED_RESTAURANT_CLASSES_MAP_REVIEW_LEVELS_H_
+}

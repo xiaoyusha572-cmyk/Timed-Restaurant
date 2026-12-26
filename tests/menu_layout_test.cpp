@@ -4,19 +4,20 @@
 #include "FoodStation/food_station.h"
 #include "Map/review_level_editor.h"
 
+// 读回保存的地图，逐个检查供料点拿到的食材
 int main() {
   using namespace kitchen;
   const Ingredient kinds[] = {Ingredient::Ribs, Ingredient::Eggplant,
                               Ingredient::Kabocha, Ingredient::CenturyEgg,
                               Ingredient::Cucumber};
-  for (const auto& level : ReviewLevels()) {
-    ReviewLevelEditor draft(level);
+  for (const auto& level : Levels()) {
+    LevelEditor draft(level);
     const Cell cucumber = FindMarker(level.layout, 'C');
     const Cell moved{cucumber.x, cucumber.y + 1};
     assert(draft.MoveMarker(cucumber, moved));
     std::stringstream file;
     assert(draft.Save(file));
-    ReviewLevelEditor restored(level);
+    LevelEditor restored(level);
     assert(restored.Load(file));
     auto map = restored.Build();
     assert(map && map->Walkable(cucumber) && map->StationAt(moved) == 11);
@@ -26,7 +27,7 @@ int main() {
     int index = 0;
     for (char marker : std::string("1235C")) {
       const int id = map->StationAt(FindMarker(restored.Layout(), marker));
-      assert(stations.AddMenuSupplyStation(id));
+      assert(stations.AddMenuSupply(id));
       for (unsigned player : {0u, 1u}) {
         const auto result = stations.TryInteract({player, id, kNoFoodItem});
         assert(result.Accepted());
@@ -41,8 +42,9 @@ int main() {
         if (c == 'C' || c == '5') c = '.';
       }
     }
-    assert(LoadReviewLayout(old));
-    ReviewLevelEditor legacy({level.id, level.name, old});
+    assert(LoadLayout(old));
+    // 给旧地图补上缺少的供料点
+    LevelEditor legacy({level.id, level.name, old});
     assert(!legacy.AddSupply({-1, 0}, 'C'));
     assert(!legacy.AddSupply(FindMarker(old, 'S'), 'C'));
     assert(legacy.AddSupply(cucumber, 'C'));
@@ -52,7 +54,7 @@ int main() {
     for (char bad : std::string("CS?0")) {
       auto invalid = level.layout;
       invalid[kReviewHeight - 1 - moved.y][moved.x] = bad;
-      assert(!LoadReviewLayout(invalid));
+      assert(!LoadLayout(invalid));
     }
   }
 }

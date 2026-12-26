@@ -10,11 +10,13 @@ namespace kitchen {
 using StationId = int;
 using ItemId = int;
 
+// 供料点编号对应的原料
 bool MenuSupplyIngredient(StationId id, Ingredient& ingredient);
 
 constexpr ItemId kNoFoodItem = 0;
 
 enum class StationKind { Supply, Stove, Plating, CuttingBoard, Steamer, WasteBin };
+// 工位处理一次操作后可能返回的结果
 enum class InteractionStatus {
     Supplied,
     StartedHeating,
@@ -40,26 +42,27 @@ enum class InteractionStatus {
     ReturnedToSupply
 };
 
-// 工位判定和操作提示共用加工前置条件。
+// 放料提示和实际操作共用同一套判断
 InteractionStatus TimedLoadStatus(StationKind kind, const PlateIngredient& food);
 
 enum class ProcessingStage { Idle, AwaitingChop, Heating, Ready, Burned, Steaming };
 enum class RelocationStage { Fixed, Waiting, Due, Moving };
 
+// 界面显示的工位状态
 struct StationSnapshot {
     StationKind kind;
     ItemId item;
     ProcessingStage processing;
-    double progress; // 当前加工进度，范围为 0 到 1。
+    double progress;  // 加工进度，范围为 0 到 1
     RelocationStage relocation;
     Ingredient supplied;
     bool burnWarning;
 };
 
 struct InteractionRequest {
-    unsigned playerIndex; // A 的 Player::One / Two 分别对应 0 / 1。
+    unsigned playerIndex;  // 一号玩家对应 0，二号玩家对应 1
     StationId station;
-    // 发起操作时的持物，空手传 kNoFoodItem。
+    // 空手时传入 kNoFoodItem
     ItemId heldItem;
 };
 
@@ -67,42 +70,42 @@ struct InteractionResult {
     InteractionStatus status;
     ItemId heldItem;
 
-    // A 只在操作被接受时更新角色手持槽。
+    // 操作成功后才更新玩家手中的物品
     bool Accepted() const noexcept;
 };
 
-// B 管理物品的实际内容。A 用返回的物品编号同步角色手持槽。
+// 工位保存物品的实际内容，玩家只需记住物品编号
 class FoodStations {
 public:
     bool AddStation(StationId id, StationKind kind,
                     Ingredient supplied = Ingredient::Meat);
-    bool AddMenuSupplyStation(StationId id);
+    bool AddMenuSupply(StationId id);
 
-    // A 负责地图坐标与碰撞校验。B 按有效局内时间发起移位。
+    // 工位负责计时，地图负责判断能不能移动
     bool EnableRelocation(StationId id, double intervalSeconds);
     bool BeginRelocation(StationId id);
-    // 地图拒绝移位时保留到期状态，等待下次尝试。
+    // 移动受阻时保留到期状态，下一帧再试
     bool FinishRelocation(StationId id, bool moved);
 
     InteractionResult TryInteract(const InteractionRequest& request);
-    // 使用 C 的 Advance 返回值，暂停时传入 0。
+    // 暂停时传入零秒
     void Advance(double effectiveSeconds);
-    // 清空本局物品和工位进度，保留地图注册的工位。
+    // 重开时清空食材，保留注册过的工位
     void Reset();
 
-    // 查询交互和显示所需的状态。工位不存在时保留 snapshot 的原值。
+    // 工位不存在时保留原来的查询结果
     bool ReadStation(StationId id, StationSnapshot& snapshot) const;
-    // 查询当前食材，物品被消耗或重置后返回的指针失效。
+    // 物品被消耗后，原来的指针就不能再用
     const PlateIngredient* GetIngredient(ItemId id) const;
 
-    // C 从餐盘内每份食材读取加工和入盘归属，只有出餐成功才消耗餐盘。
+    // 出餐前先读盘里的贡献记录，匹配成功后再收盘
     const Plate* GetPlate(ItemId id) const;
-    bool ConsumeServedPlate(unsigned playerIndex, ItemId id);
+    bool ConsumePlate(unsigned playerIndex, ItemId id);
 
 private:
     struct Item {
         bool isPlate;
-        // 散装食材只有一份，餐盘保存每份食材的独立记录。
+        // 散装食材只有一份，餐盘可以装多份
         Plate contents;
     };
 
@@ -114,7 +117,7 @@ private:
         double relocationInterval;
         double relocationRemaining;
         bool moving;
-        // 最近一次成功启动当前计时加工的玩家。
+        // 启动这次加工的玩家
         unsigned processingPlayer;
     };
 
@@ -129,4 +132,4 @@ private:
     unsigned nextItem_ = 1;
 };
 
-} // namespace kitchen
+}

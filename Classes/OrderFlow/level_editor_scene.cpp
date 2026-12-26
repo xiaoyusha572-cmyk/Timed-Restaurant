@@ -24,8 +24,9 @@ std::wstring FileName(const std::string& path) {
 const std::string& FileName(const std::string& path) { return path; }
 #endif
 
-// 先把整张图写入临时文件。校验或写入失败时，上次的存档还能继续用。
-bool WriteLayout(const ReviewLevelEditor& editor, const std::string& path) {
+// 先把新地图写到临时文件里
+// 写入失败时还能用上一次的存档
+bool WriteLayout(const LevelEditor& editor, const std::string& path) {
   const auto temp = FileName(path + ".tmp");
   std::ofstream output(temp.c_str(), std::ios::binary | std::ios::trunc);
   if (!output) return false;
@@ -43,6 +44,7 @@ bool WriteLayout(const ReviewLevelEditor& editor, const std::string& path) {
 enum class Tool { Move, Wall, Erase, Steamer, Supply };
 enum class Pending { None, Back, Load, Reset };
 
+// 编辑时只改草稿，保存后才更新存档
 class EditorUI {
  public:
   EditorUI(Scene* scene, const ReviewLevel& level)
@@ -73,7 +75,7 @@ class EditorUI {
     pending_ = Pending::None;
     const float x = 48 + 136 * static_cast<int>(tool);
     tool_line_->clear();
-    // A small pointer remains legible without relying on colour.
+    // 用小箭头标出当前工具，颜色相近时也能分清
     tool_line_->drawSegment({x + 8, 580}, {x + 116, 580}, 1.5f, Color4F(kGold));
     tool_line_->drawTriangle({x + 55, 580}, {x + 69, 580}, {x + 62, 573},
                              Color4F(kGold));
@@ -119,6 +121,7 @@ class EditorUI {
     cursor_->setVisible(true);
   }
 
+  // 先把鼠标位置换成地图格子，点到地图外就不处理
   bool Click(const Vec2& world) {
     const auto point = board_->convertToNodeSpace(world);
     if (point.x < 0 || point.y < 0 || point.x >= kCellSize * kReviewWidth ||
@@ -128,6 +131,7 @@ class EditorUI {
     focus_ = cell;
     cursor_->setVisible(false);
     pending_ = Pending::None;
+    // 移动时先选中工位或出生点，再选一格空地
     if (tool_ == Tool::Move) {
       const char tile = editor_.Layout()[kReviewHeight - 1 - cell.y][cell.x];
       if (tile != '.' && tile != '#') {
@@ -166,6 +170,7 @@ class EditorUI {
     return true;
   }
 
+  // 保存前检查两名玩家能不能走到各个工位
   void Save() {
     pending_ = Pending::None;
     if (!editor_.Build()) {
@@ -184,6 +189,7 @@ class EditorUI {
   void Load() {
     if (!Confirm(Pending::Load)) return;
     std::ifstream input(FileName(path_).c_str(), std::ios::binary);
+    // 找不到新存档时，再试一次旧版的文件名
     if (!input) {
       const auto legacy = FileUtils::getInstance()->getWritablePath() +
                           "kitchen-" + base_.id + ".layout";
@@ -204,7 +210,7 @@ class EditorUI {
 
   void Reset() {
     if (!Confirm(Pending::Reset)) return;
-    editor_ = ReviewLevelEditor(base_);
+    editor_ = LevelEditor(base_);
     Select(tool_);
     Hint("已恢复初始布局");
   }
@@ -222,13 +228,14 @@ class EditorUI {
       return;
     }
     ReviewLevel trial{base_.id, base_.name, editor_.Layout(), base_.solo};
-    // 试玩时保留编辑页，返回后还能接着改这张图。
+    // 试玩时保留编辑页，返回后还能接着改
     Director::getInstance()->pushScene(CreateKitchenScene(trial, true));
   }
 
  private:
   void Hint(const std::string& text) { status_->setString(text); }
 
+  // 有改动没保存时，再按一次才放弃草稿
   bool Confirm(Pending action) {
     if (saved_ != editor_.Layout() && pending_ != action) {
       pending_ = action;
@@ -239,6 +246,7 @@ class EditorUI {
     return true;
   }
 
+  // 每次修改后按草稿重画地图，并标出可以移动到的位置
   void Redraw() {
     board_->removeAllChildren();
     DrawLayout(board_, editor_.Layout(), kCellSize, true, std::string(base_.id) == "corridors");
@@ -281,7 +289,7 @@ class EditorUI {
   }
 
   ReviewLevel base_;
-  ReviewLevelEditor editor_;
+  LevelEditor editor_;
   ReviewLayout saved_ = base_.layout;
   std::string path_;
   Tool tool_ = Tool::Move;
@@ -294,13 +302,13 @@ class EditorUI {
   Label* validation_;
   DrawNode* tool_line_;
 };
-}  // namespace
+}
 
 cocos2d::Scene* CreateLevelEditor(const ReviewLevel& level) {
   using namespace cocos2d;
   using namespace screen;
   auto* scene = Background();
-  KitchenBackdrop(scene, std::string(level.id) == "corridors", true);
+  DrawKitchenBg(scene, std::string(level.id) == "corridors", true);
   auto editor = std::make_shared<EditorUI>(scene, level);
   Button(scene, "返回选关", 842, 668, 140, kPaper, [editor]() { editor->Back(); });
   Button(scene, "移动  1", 110, 609, 124, kPaper, [editor]() { editor->Select(Tool::Move); });
@@ -327,4 +335,4 @@ cocos2d::Scene* CreateLevelEditor(const ReviewLevel& level) {
   return scene;
 }
 
-}  // namespace kitchen
+}

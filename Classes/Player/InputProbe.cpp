@@ -27,7 +27,8 @@
 namespace kitchen {
 namespace {
 using Key = cocos2d::EventKeyboard::KeyCode;
-// One lifetime per scene. Rendering consumes positions, never owns them.
+// 每个场景各存一份对局状态
+// 画面按这份状态显示厨师的位置
 struct SessionState {
   PlayerControls controls;
   MovementCues movement_cues;
@@ -41,6 +42,7 @@ struct SessionState {
   std::array<std::string, 2> last{{"-", "-"}};
   std::array<unsigned, 2> presses{};
 
+  // 按玩家和按键更新操作状态
   bool ApplyKey(Key key, bool down) {
     last_key = static_cast<int>(key);
     struct Binding {
@@ -76,10 +78,11 @@ void SetText(cocos2d::Label* label, const std::string& text) {
   if (label->getString() != text) label->setString(text);
 }
 
-void UpdateStoveFeedback(SessionState& session, StationFeedbackView& view,
-                         double effective_seconds, bool moved,
-                         cocos2d::Node* warning, cocos2d::Node* blocked,
-                         cocos2d::Label* notice) {
+// 根据烤炉的移动时间和目标位置更新提示
+void UpdateStoveHint(SessionState& session, StationView& view,
+                     double effective_seconds, bool moved,
+                     cocos2d::Node* warning, cocos2d::Node* blocked,
+                     cocos2d::Label* notice) {
   auto& food = session.round.Stations();
   bool move_warning = false;
   bool stove_blocked = false;
@@ -108,7 +111,8 @@ void UpdateStoveFeedback(SessionState& session, StationFeedbackView& view,
   }
 }
 
-void PlayMovementSound(SessionState& session, KitchenAudio& audio, MovementCues::Sound sound) {
+// 播放脚步声或碰撞声
+void PlayMoveSound(SessionState& session, KitchenAudio& audio, MovementCues::Sound sound) {
   using Sound = MovementCues::Sound;
   switch (sound) {
     case Sound::Step: {
@@ -128,14 +132,14 @@ void PlayMovementSound(SessionState& session, KitchenAudio& audio, MovementCues:
   }
 }
 
-void AdvancePlayers(SessionState& session, const KitchenMap& map, float dt,
-                    KitchenAudio& audio, cocos2d::Label* trace,
-                    const std::array<cocos2d::Label*, 2>& hints, cocos2d::Label* shortcuts) {
-  // Copy the old positions before Advance mutates the controls.
+void MovePlayers(SessionState& session, const KitchenMap& map, float dt,
+                 KitchenAudio& audio, cocos2d::Label* trace,
+                 const std::array<cocos2d::Label*, 2>& hints, cocos2d::Label* shortcuts) {
+  // 先记下移动前的位置，算步幅时要用到
   const auto players = session.controls.positions();
   const auto directions = session.controls.Advance(map, dt);
   const auto& next = session.controls.positions();
-  PlayMovementSound(session, audio, session.movement_cues.Advance(
+  PlayMoveSound(session, audio, session.movement_cues.Advance(
                                players, next, directions, dt));
   for (unsigned i = 0; i < session.controls.Count(); ++i) {
     const auto before = players[i];
@@ -162,15 +166,17 @@ void AdvancePlayers(SessionState& session, const KitchenMap& map, float dt,
   }
 }
 
-void InstallInputListeners(cocos2d::Scene* scene, bool show_motion,
-                           const std::shared_ptr<SessionState>& session,
-                           const std::function<void(Key, bool)>& set) {
+// 把按键事件交给当前场景
+void BindKeys(cocos2d::Scene* scene, bool show_motion,
+              const std::shared_ptr<SessionState>& session,
+              const std::function<void(Key, bool)>& set) {
 #if CC_TARGET_PLATFORM == CC_PLATFORM_MAC
   if (show_motion) {
     InstallGameKeys(scene, set, [session]() { session->controls.Clear(); });
   }
 #endif
 #if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32 || CC_TARGET_PLATFORM == CC_PLATFORM_MAC
+  // 切到别的窗口时清空按键，避免松手后还在走
   auto* lost = cocos2d::EventListenerCustom::create(
       cocos2d::GLViewImpl::EVENT_WINDOW_UNFOCUSED,
       [session](cocos2d::EventCustom*) { session->controls.Clear(); });
@@ -183,10 +189,11 @@ void InstallInputListeners(cocos2d::Scene* scene, bool show_motion,
                                                                       scene);
 }
 
-}  // namespace
+}
 
-void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
-                      const ReviewLevel* level, bool trial) {
+// 正式对局和键盘测试共用这个入口
+void InitSession(cocos2d::Scene* scene, bool show_motion,
+                 const ReviewLevel* level, bool trial) {
   auto session = std::make_shared<SessionState>();
   auto label = show_motion
       ? screen::Text(scene, "P1 / P2", 16, 480, 46, screen::kPaper)
@@ -218,14 +225,15 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
   std::function<void()> refresh_round;
   std::function<void()> restart_round;
   const bool solo = level && level->solo;
+  // 试玩结束回编辑器，正常对局结束回选关
   const auto leave_round = [trial, solo]() {
     auto* director = cocos2d::Director::getInstance();
     if (trial) director->popScene();
     else director->replaceScene(CreateLevelMenu(solo));
   };
   if (show_motion) {
-    const ReviewLevel& selected = level ? *level : ReviewLevels().front();
-    std::shared_ptr<KitchenMap> map = LoadReviewLayout(selected.layout);
+    const ReviewLevel& selected = level ? *level : Levels().front();
+    std::shared_ptr<KitchenMap> map = LoadLayout(selected.layout);
     if (!map) {
       label->setString("关卡加载失败");
       return;
@@ -245,7 +253,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     board->setPosition(screen::kPlayLeft, screen::kPlayBottom);
     board->setScale(screen::kPlayTile / kTileSize);
     scene->addChild(board);
-    // 绘图和碰撞共用所选关卡的格子，仍按 A 的 40 点格宽计算位置。
+    // 画地图和判断碰撞都按每格 40 个单位计算
     auto* floor = cocos2d::Node::create();
     floor->setPosition(board->getPosition());
     scene->addChild(floor, -1);
@@ -256,13 +264,13 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     auto* edges = cocos2d::Node::create();
     board->addChild(edges, -2);
     const bool night = std::string(selected.id) == "corridors";
-    screen::KitchenBackdrop(scene, night, false);
-    auto* warning = screen::MakeStoveWarning(board, false);
-    auto* blocked = screen::MakeStoveWarning(board, true);
+    screen::DrawKitchenBg(scene, night, false);
+    auto* warning = screen::MakeStoveHint(board, false);
+    auto* blocked = screen::MakeStoveHint(board, true);
     auto* notice = screen::Text(scene, " ", 15, 480, 100, screen::kGold);
     auto* station_layer = cocos2d::Node::create();
     board->addChild(station_layer, -2);
-    // Occupancy changes on interaction or reset, never on a timer tick.
+    // 取放物品和重开时才需要更新工位的空闲标记
     auto sync_sign = [session, station_layer](int id) {
       auto* anchor = StationAnchor(station_layer, id);
       if (!anchor || !anchor->isVisible()) return;
@@ -272,6 +280,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       sign->setVisible(session->round.Stations().ReadStation(id, state)
                        && state.item == kNoFoodItem);
     };
+    // 移炉后按新布局重画工位
     auto redraw = [sync_sign, station_layer, floor, edges, rows, map, board, night, warning, blocked, notice]() {
       warning->setVisible(false);
       blocked->setVisible(false);
@@ -293,11 +302,11 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     auto& chefs = session->chefs;
     for (unsigned i = 0; i < (solo ? 1u : 2u); ++i)
       chefs[i].reset(new ChefView(board, i == 0));
-    // 工位反馈共用双人接口，单人局不创建第二个厨师。
+    // 单人局只画一名厨师，第二个位置留给工位接口
     auto* unused = cocos2d::Node::create();
     unused->setVisible(false);
     board->addChild(unused);
-    const auto station_view = std::make_shared<StationFeedbackView>(
+    const auto station_view = std::make_shared<StationView>(
         station_layer,
         std::array<cocos2d::Node*, 2>{{chefs[0]->carry(), solo ? unused : chefs[1]->carry()}},
         std::array<cocos2d::Node*, 2>{{chefs[0]->body(), solo ? unused : chefs[1]->body()}});
@@ -308,6 +317,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
                             {{session->hands.HeldItem(Player::One),
                               session->hands.HeldItem(Player::Two)}});
     };
+    // 每次开局都从地图标好的出生点出发
     auto place_players = [map, session, light, night, solo]() {
       session->light_time = 0;
       DrawWindowLight(light, night, 0);
@@ -344,8 +354,9 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
         view->Hand(static_cast<unsigned>(p), HeldName(session->round.Stations(), session->hands.HeldItem(p)));
       }
     };
+    // 重开时把烤炉放回原位，清空厨师手里的物品
     restart_round = [session, place_players, rows, map, selected, redraw, station_view]() {
-      auto initial_map = LoadReviewLayout(selected.layout);
+      auto initial_map = LoadLayout(selected.layout);
       if (!initial_map || !session->round.Restart()) return;
       station_view->Reset();
       session->cue = StoveCue{};
@@ -365,9 +376,11 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
       refresh_round();
     }, leave_round);
 
+    // 把出餐口的格子坐标换成屏幕上的位置
     const auto exit = FindMarker(selected.layout, 'S');
     const auto exitPoint = board->convertToWorldSpace(
         {(exit.x + .5f) * kTileSize, (exit.y + .5f) * kTileSize});
+    // 按厨师面前的工位处理这次操作
     interact = [session, map, hud, exitPoint, station_view, sync_sign](Player player) {
       const auto index = static_cast<unsigned>(player);
       const auto aim = session->controls.Aim(*map, player);
@@ -378,7 +391,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
           aim.facing, &event, &delivery);
       hud->Interaction(index, message, delivery, exitPoint);
       station_view->Interact(index, event);
-      // Other transfers already have a one-shot in StationFeedbackView.
+      // 其他取放声已经在工位里播放过了
       if (event.accepted && event.status == InteractionStatus::StartedHeating) {
         station_view->Audio().PlayOneShot("player/oven_slide.wav", 0.68f);
       } else if (event.accepted &&
@@ -398,6 +411,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     scene->schedule(
         [session, map, hints, refresh_round, trace, rows, redraw, warning, blocked,
          notice, station_view, light, night, hud, shortcuts](float seconds) {
+          // 用本帧实际经过的营业时间更新场景
           const double effective_seconds = session->round.Advance(seconds);
           if (effective_seconds > 0) {
             session->light_time += static_cast<float>(effective_seconds);
@@ -405,19 +419,20 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
             const bool moved = UpdateStove(session->round.Stations(), *map, *rows,
                                            session->controls.positions());
             if (moved) redraw();
-            UpdateStoveFeedback(*session, *station_view, effective_seconds,
-                                moved, warning, blocked, notice);
-            AdvancePlayers(*session, *map, static_cast<float>(effective_seconds),
-                           station_view->Audio(), trace, hints, shortcuts);
+            UpdateStoveHint(*session, *station_view, effective_seconds,
+                            moved, warning, blocked, notice);
+            MovePlayers(*session, *map, static_cast<float>(effective_seconds),
+                        station_view->Audio(), trace, hints, shortcuts);
           }
           session->controls.SetPaused(session->round.Status() != RoundStatus::Running);
           refresh_round();
-          // 打烊后局内时间已停，结算页仍要亮星。
+          // 打烊后计时停止，结算页的星星还要依次亮起
           hud->TickFeedback(seconds);
         },
         "kitchen_round");
     refresh_round();
   }
+  // 先处理界面按键，暂停时不再移动厨师
   auto set = [session, display, interact, show_motion, refresh_round, hud](Key key, bool down) {
     if (hud && !down && hud->HandleKey(key)) return;
     if (show_motion && session->round.Status() != RoundStatus::Running) return;
@@ -430,7 +445,7 @@ void AttachInputProbe(cocos2d::Scene* scene, bool show_motion,
     }
     display();
   };
-  InstallInputListeners(scene, show_motion, session, set);
+  BindKeys(scene, show_motion, session, set);
   display();
 }
-}  // namespace kitchen
+}

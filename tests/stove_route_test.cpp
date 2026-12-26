@@ -5,21 +5,22 @@
 
 #include "Map/review_level_editor.h"
 
+// 检查烤炉往返后地图和工位的位置是否一致
 int main() {
   using namespace kitchen;
-  for (const auto& level : ReviewLevels()) {
-    ReviewLevelEditor editor(level);
+  for (const auto& level : Levels()) {
+    LevelEditor editor(level);
     for (char marker : {'4', '8', 'T'}) {
       const Cell from = FindMarker(editor.Layout(), marker);
       assert(editor.MoveMarker(from, {0, 1}));
       std::stringstream saved;
       assert(editor.Save(saved));
-      ReviewLevelEditor copy(level);
+      LevelEditor copy(level);
       assert(copy.Load(saved) && copy.Layout() == editor.Layout());
       assert(editor.MoveMarker({0, 1}, from));
     }
     auto rows = level.layout;
-    auto map = LoadReviewLayout(rows);
+    auto map = LoadLayout(rows);
     assert(map);
     const Cell start = FindMarker(rows, '7');
     const Cell end = FindMarker(rows, 'T');
@@ -30,6 +31,7 @@ int main() {
     StoveCue cue;
     using State = StoveCue::State;
     food.Advance(9);
+    // 到移炉前再显示提示，暂停时不推进倒计时
     assert(cue.Advance(9, false, RelocationStage::Waiting) == State::Hidden);
     assert(cue.Advance(1, false, RelocationStage::Waiting) == State::Soon);
     assert(cue.Advance(0, false, RelocationStage::Waiting) == State::Soon);
@@ -39,6 +41,7 @@ int main() {
     food.Advance(3);
     const PlayerPosition edge{end.x * 40.0f - 9, end.y * 40.0f + 20};
     const PlayerPosition clear{100, 100};
+    // 有人站在目标格边上时先等一等，等人走开再移炉
     assert(!UpdateStove(food, *map, rows, {{edge, clear}}));
     assert(!UpdateStove(food, *map, rows, {{clear, edge}}));
     StationSnapshot snapshot{};

@@ -1,5 +1,4 @@
-#ifndef TIMED_RESTAURANT_CLASSES_PLAYER_PLAYER_CONTROLS_H_
-#define TIMED_RESTAURANT_CLASSES_PLAYER_PLAYER_CONTROLS_H_
+#pragma once
 
 #include <array>
 #include <vector>
@@ -8,13 +7,13 @@
 
 namespace kitchen {
 
-// Snapshot the approach cell and facing together before dispatching an action.
+// 操作时所在的格子和朝向
 struct PlayerAim {
   Cell approach;
   Facing facing;
 };
 
-// Both players move from the same frame so neither gets update-order priority.
+// 两人都从这一帧开始时的位置出发，避免先更新的人占便宜
 class PlayerControls {
  public:
   void Reset(const KitchenMap& map, bool solo = false) {
@@ -24,12 +23,13 @@ class PlayerControls {
     for (unsigned i = 0; i < positions_.size(); ++i) {
       positions_[i] = StationCenter(map.Spawn(i));
     }
-    // 不让第二个出生点挡路或占住要移过去的炉位。
+    // 单人局把第二个角色移到地图外，避免挡住炉位
     if (solo_) positions_[1] = {-80.f, -80.f};
   }
 
   unsigned Count() const { return solo_ ? 1u : 2u; }
 
+  // 按下方向键时转身，松开后保留朝向
   void Set(Player player, Action action, bool down) {
     if (input_.paused() || (solo_ && player == Player::Two)) return;
     input_.Set(player, action, down);
@@ -51,6 +51,7 @@ class PlayerControls {
   Facing facing(unsigned i) const { return facing_.at(i); }
   const std::array<PlayerPosition, 2>& positions() const { return positions_; }
 
+  // 单人只检查地图碰撞，双人还要检查两人之间的距离
   std::array<Direction, 2> Advance(const KitchenMap& map, float seconds) {
     const std::array<Direction, 2> moves{{Movement(Player::One),
                                           Movement(Player::Two)}};
@@ -73,6 +74,4 @@ class PlayerControls {
   std::array<Facing, 2> facing_{{Facing::Right, Facing::Left}};
 };
 
-}  // namespace kitchen
-
-#endif  // TIMED_RESTAURANT_CLASSES_PLAYER_PLAYER_CONTROLS_H_
+}

@@ -1,5 +1,4 @@
-#ifndef TIMED_RESTAURANT_CLASSES_PLAYER_KITCHEN_VIEW_H_
-#define TIMED_RESTAURANT_CLASSES_PLAYER_KITCHEN_VIEW_H_
+#pragma once
 
 #include "Player/chef_pose.h"
 
@@ -10,8 +9,8 @@ class Sprite;
 }
 
 namespace kitchen {
-// The board owns the nodes. Only the hand and body anchors are shared
-// with station feedback. Scene callbacks keep one view per player.
+// 每名厨师用一个对象记录动作
+// 厨师的图片节点由场景管理
 class ChefView {
  public:
   ChefView(cocos2d::Node* board, bool first);
@@ -43,11 +42,9 @@ class ChefView {
   bool has_pose_ = false;
 };
 
-// Borrowed nodes use board coordinates. Attach art at local (0, 0).
+// 工位的位置按棋盘坐标计算，图片对准节点原点
 void SyncStationAnchors(cocos2d::Node* layer, const KitchenMap& map, bool night);
 cocos2d::Node* StationAnchor(cocos2d::Node* layer, int id);
 void DrawWindowLight(cocos2d::DrawNode* light, bool night, float time);
 void DrawKitchenEdges(cocos2d::Node* board, const KitchenMap& map);
-}  // namespace kitchen
-
-#endif  // TIMED_RESTAURANT_CLASSES_PLAYER_KITCHEN_VIEW_H_
+}

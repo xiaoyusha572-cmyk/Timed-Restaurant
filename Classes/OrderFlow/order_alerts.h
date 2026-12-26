@@ -6,12 +6,12 @@
 
 namespace kitchen {
 
-// 晚补进来的订单，最多只能做到打烊。
+// 一张订单最多只能做到打烊
 inline double TicketSeconds(const HudOrder& order, const HudSnapshot& hud) {
   return std::min(order.remainingSeconds, hud.remainingSeconds);
 }
 
-// 只按真正送出的盘数轮换。第二句遇到凉菜就换个说法。
+// 按成功出餐的次数轮换提示，凉菜要避开趁热上桌的说法
 inline const char* ServingLine(unsigned delivered, const std::string& recipe) {
   const unsigned index = delivered ? (delivered - 1) % 4 : 0;
   if (index == 1 && recipe == "century-cucumber") return "清爽上桌，正好开胃！";
@@ -21,7 +21,7 @@ inline const char* ServingLine(unsigned delivered, const std::string& recipe) {
   return lines[index];
 }
 
-// 顶栏和盖章的卡片共用这份名单。补单占了位置，旧提示也一起撤掉。
+// 顶栏和订单卡共用同一份出餐与超时记录
 class TicketFeedback {
  public:
   struct Notice {
@@ -46,10 +46,12 @@ class TicketFeedback {
     }
     missed = expired > expired_;
     const auto previous = consecutive_;
+    // 成功出餐后从头计算连续超时的次数
     consecutive_ = served || expired < expired_ ? 0 : consecutive_ + (expired - expired_);
     expired_ = expired;
     severalMissed = previous < 2 && consecutive_ >= 2;
     const bool full = (active == kMaxOrders && urgent) || (active == kCounterSlots && urgent >= 2);
+    // 只在订单刚开始积压时提醒一次
     backlog = full && !busy_ && !served && !missed;
     busy_ = full;
     if (served || missed) notices.clear();
@@ -58,6 +60,7 @@ class TicketFeedback {
       auto& state = states_[order.id - 1];
       if (state == order.status) continue;
       state = order.status;
+      // 同一帧既有出餐又有超时，优先显示出餐结果
       if (state == OrderStatus::Served || (state == OrderStatus::Expired && !served)) {
         notices.push_back({order.id, hud.remainingSeconds -
             (state == OrderStatus::Served ? .4 : 2.)});
@@ -67,11 +70,12 @@ class TicketFeedback {
       if (hud.remainingSeconds <= n.hideAt) return true;
       const auto& old = hud.orders[n.id - 1];
       if (old.status == OrderStatus::Active || old.status == OrderStatus::Closed) return true;
+      // 同一道菜又有了新订单，就撤掉旧单的提示
       return std::any_of(hud.orders.begin(), hud.orders.end(), [&](const HudOrder& order) {
         return order.status == OrderStatus::Active && order.recipe.id == old.recipe.id;
       });
     }), notices.end());
-    // 补单后只留三张可做的卡，不再插入第四张旧单。
+    // 补满三张新单后，不再给旧单留位置
     if (active >= kCounterSlots) notices.clear();
     else if (active + notices.size() > kMaxOrders) notices.resize(kMaxOrders - active);
   }
@@ -92,7 +96,7 @@ class TicketFeedback {
 
 class OrderAlerts {
  public:
-  // 只看实际走过的局内时间，暂停、换卡片大小都不会重复响。
+  // 只有对局在进行时才检查订单音效
   const char* Update(const HudSnapshot& hud) {
     if (hud.status != RoundStatus::Running) return nullptr;
     const int sec = static_cast<int>(std::ceil(hud.remainingSeconds));
@@ -105,13 +109,14 @@ class OrderAlerts {
       if (order.status == OrderStatus::Expired) ++expired;
       if (order.status != OrderStatus::Active || order.id > announced_) continue;
       const double left = TicketSeconds(order, hud);
+      // 剩余时间第一次降到十五秒以内才提醒
       if (left <= 15 && left + (previous_ - hud.remainingSeconds) > 15) warning = true;
     }
     const bool missed = expired > expired_;
     previous_ = hud.remainingSeconds;
     expired_ = expired;
     announced_ = hud.orders.size();
-    // 同一帧多张单只响一次，最后三秒优先听全局倒计时。
+    // 一帧只选一个提示音，最后三秒优先播放倒计时
     if (tick) return "tick";
     if (sec <= 3) return nullptr;
     if (missed) return "expired";
@@ -127,4 +132,4 @@ class OrderAlerts {
   double previous_ = 0, lastWarning_ = -1;
   int second_ = -1;
 };
-}  // namespace kitchen
+}

@@ -44,6 +44,7 @@ void Ellipse(DrawNode& draw, Vec2 center, float x, float y,
   draw.drawSolidCircle(center, 1, 0, 24, x, y, color);
 }
 
+// 找不到食材图片时，用简单图形代替
 void FoodIcon(DrawNode& draw, Ingredient ingredient, Vec2 p, float r) {
   const Color4F leaf{0.27f, 0.48f, 0.20f, 1};
   switch (ingredient) {
@@ -110,6 +111,7 @@ void StatusMark(DrawNode& draw, Vec2 p, const Color4F& color, char mark) {
   }
 }
 
+// 根据加工状态给食材加上标记
 void IngredientIcon(DrawNode& draw, const PlateIngredient& item, Vec2 p, float r) {
   if (item.state == IngredientState::Burned) {
     Ellipse(draw, p, 0.91f * r, 0.65f * r, kInk);
@@ -155,10 +157,11 @@ void ItemIcon(DrawNode& draw, const FoodStations& food, ItemId item, Vec2 p, flo
 
 enum class FoodSheet { Raw, Prepared, Hot, Plate };
 
+// 从图集中截取一格食材图片
 Sprite* FoodTile(Node& parent, FoodSheet sheet, int cell, Vec2 position,
                  float size) {
   if (cell < 0) return nullptr;
-  // 图集每格 256×256 像素，坐标裁掉透明边缘，保证缩小后依然清楚。
+  // 每格图片宽高都是 256 像素，裁掉透明边缘后再缩小
   static const char* files[] = {"food_art/raw.png", "food_art/prepared.png",
                                 "food_art/hot.png", "food_art/plated.png"};
   auto* cache = cocos2d::Director::getInstance()->getTextureCache();
@@ -196,6 +199,7 @@ int RawTile(Ingredient ingredient) {
   }
 }
 
+// 同一种食材按当前做法选择图片
 bool ShowIngredient(Node& parent, const PlateIngredient& item, Vec2 position,
                     float size) {
   const int raw = RawTile(item.ingredient);
@@ -236,7 +240,7 @@ bool ShowIngredient(Node& parent, const PlateIngredient& item, Vec2 position,
   return sprite != nullptr;
 }
 
-// 指定菜谱在成品图集中的格号，由持物和订单共用。
+// 菜谱编号对应的成品图片位置
 int DishTile(const std::string& recipeId) {
   constexpr const char* recipes[] = {
     "honey-ribs", "garlic-eggplant", "steamed-kabocha",
@@ -253,8 +257,8 @@ bool ShowItem(Node& art, const FoodStations& food, ItemId item, float size) {
     return ShowIngredient(art, *ingredient, {}, size);
   const auto* plate = food.GetPlate(item);
   if (!plate) return false;
-  // 齐料的成品使用订单同款菜图，半成品在空盘上叠放各份食材。
-  if (const auto* recipe = RecognizeRecipe(*plate)) {
+  // 齐料后显示成品图，缺料时只画已放进盘里的食材
+  if (const auto* recipe = RecipeFor(*plate)) {
     if (DrawDishArt(art, *recipe, {}, size)) return true;
   }
   if (!FoodTile(art, FoodSheet::Plate, 5, {}, size)) return false;
@@ -271,6 +275,7 @@ bool ShowItem(Node& art, const FoodStations& food, ItemId item, float size) {
   return true;
 }
 
+// 工位上的加工进度和状态提示
 void DrawStation(DrawNode& draw, DrawNode& overlay, const StationSnapshot& s,
                  const FoodStations& food, bool has_art, bool idle_sign,
                  double phase, bool chopping, float plate_lift,
@@ -282,7 +287,7 @@ void DrawStation(DrawNode& draw, DrawNode& overlay, const StationSnapshot& s,
   } else if (s.item != kNoFoodItem) {
     ItemIcon(draw, food, s.item, {0, 4 + plate_lift}, 7.1f);
   } else if (idle_sign) {
-    // 保留 A 的空闲器具标识。
+    // 空闲时保留原来的器具图标
   } else if (s.kind == StationKind::Supply) {
     FoodIcon(draw, s.supplied, {0, 4}, 7.8f);
   } else if (s.kind == StationKind::CuttingBoard) {
@@ -308,7 +313,8 @@ void DrawStation(DrawNode& draw, DrawNode& overlay, const StationSnapshot& s,
   const bool processing = s.processing == ProcessingStage::Heating ||
                           s.processing == ProcessingStage::Steaming;
   if (s.kind == StationKind::Plating && s.item != kNoFoodItem) {
-    // 暂放的生料不算装盘。半盘右上角显示还要补的那份食材。
+    // 生料暂放时不画餐盘
+    // 组合菜还没配齐时，在右上角标出缺的食材
     if (const auto* plate = food.GetPlate(s.item)) {
       const auto guide = InspectPlate(*plate);
       if (guide.missing) {
@@ -377,7 +383,7 @@ void DrawStation(DrawNode& draw, DrawNode& overlay, const StationSnapshot& s,
   }
 }
 
-}  // namespace
+}
 
 bool DrawSupplyArt(Node& parent, StationId id, const Vec2& position, float size) {
   Ingredient ingredient{};
@@ -389,7 +395,8 @@ bool DrawDishArt(Node& parent, const Recipe& recipe, const Vec2& position, float
   return FoodTile(parent, FoodSheet::Plate, DishTile(recipe.id), position, size);
 }
 
-StationFeedbackView::StationFeedbackView(
+// 手持物跟随对应的厨师移动
+StationView::StationView(
     cocos2d::Node* station_layer, const std::array<cocos2d::Node*, 2>& carries,
     const std::array<cocos2d::Node*, 2>& players)
     : station_layer_(station_layer) {
@@ -405,8 +412,9 @@ StationFeedbackView::StationFeedbackView(
   }
 }
 
-void StationFeedbackView::Refresh(const FoodStations& food,
-                                  const std::array<ItemId, 2>& hands) {
+void StationView::Refresh(const FoodStations& food,
+                          const std::array<ItemId, 2>& hands) {
+  // 手中物品改变时才更换图标
   for (std::size_t i = 0; i < hands.size(); ++i) {
     if (hands[i] != displayed_hands_[i]) {
       auto& icon = *carry_icons_[i];
@@ -435,6 +443,7 @@ void StationFeedbackView::Refresh(const FoodStations& food,
     const int id = anchor->getTag();
     if (!anchor->isVisible() || !food.ReadStation(id, station)) continue;
     auto& view = stations_[id];
+    // 每个工位只创建一次绘图节点
     const bool first_draw = !view.drawing;
     if (first_draw) {
       view.drawing = DrawNode::create();
@@ -503,6 +512,7 @@ void StationFeedbackView::Refresh(const FoodStations& food,
         station.processing == ProcessingStage::Steaming || station.processing == ProcessingStage::Burned ||
         (station.kind == StationKind::Steamer && station.processing == ProcessingStage::Ready) ||
         plate_remaining > 0 || bin_open;
+    // 动画刚结束时也要重画一次，清掉上一帧的效果
     if (changed_food ||
         view.progress != station.progress || view.burn_warning != station.burnWarning ||
         view.animated || animated) {
@@ -518,14 +528,15 @@ void StationFeedbackView::Refresh(const FoodStations& food,
   }
 }
 
-void StationFeedbackView::Interact(unsigned player, const StationActionFeedback& event) {
+// 根据操作结果播放对应的动作和声音
+void StationView::Interact(unsigned player, const StationActionFeedback& event) {
   if (!event.accepted) {
     reject_until_.at(player) = time_ + 0.9;
     if (event.station != 10) audio_.PlayOneShot(kReject, 0.46f);
     return;
   }
   reject_until_.at(player) = 0;
-  if (event.station == 10) return;  // 订单结果声由 C 接入。
+  if (event.station == 10) return;  // 出餐口的提示音由订单界面播放
   switch (event.status) {
     case InteractionStatus::Chopped:
       stations_[event.station].chop_until = time_ + 0.3;
@@ -553,15 +564,16 @@ void StationFeedbackView::Interact(unsigned player, const StationActionFeedback&
   }
 }
 
-void StationFeedbackView::Advance(double effective_seconds, bool stove_moved,
+void StationView::Advance(double effective_seconds, bool stove_moved,
                                  bool move_warning) {
   time_ += effective_seconds;
   if (stove_moved) audio_.PlayOneShot(kMove, 0.8f);
+  // 移炉预警刚出现时只响一次
   if (move_warning && !move_warning_) audio_.PlayOneShot(kAlert, 0.65f);
   move_warning_ = move_warning;
 }
 
-void StationFeedbackView::Reset() {
+void StationView::Reset() {
   audio_.StopAll();
   time_ = 0;
   move_warning_ = false;
@@ -569,7 +581,7 @@ void StationFeedbackView::Reset() {
   take_until_.fill(0);
   for (auto& entry : stations_) {
     auto& view = entry.second;
-    view.item = -1;  // 即使重开前后工位都是空的，也同步一次显示。
+    view.item = -1;  // 重开后即使工位为空也要刷新
     view.portions = 0;
     view.stage = ProcessingStage::Idle;
     view.progress = -1;
@@ -582,6 +594,7 @@ void StationFeedbackView::Reset() {
 
 KitchenAudio::~KitchenAudio() { StopAll(); }
 
+// 每个工位只保留一段正在循环的声音
 void KitchenAudio::SyncLoop(StationId channel, const char* resource) {
   if (!resource) {
     loops_.erase(channel);
@@ -595,6 +608,7 @@ void KitchenAudio::SyncLoop(StationId channel, const char* resource) {
 void KitchenAudio::SetRoundStatus(RoundStatus status) {
   if (status_ == status) return;
   status_ = status;
+  // 暂停时结束短音，循环音保留播放进度
   if (status == RoundStatus::Paused) {
     for (auto& voice : one_shots_) voice.Stop();
     for (auto& entry : loops_) entry.second.Pause();
@@ -617,6 +631,7 @@ void KitchenAudio::PlayOneShot(const std::string& resource, float volume, Scope 
       (scope == Scope::Gameplay && status_ != RoundStatus::Running)) return;
   const auto now = std::chrono::steady_clock::now();
   auto& last = last_played_[resource];
+  // 同一种声音间隔太短就跳过，避免连续响成一片
   const auto minimum_gap = std::chrono::milliseconds(resource == kReject ? 500 : 120);
   if (now - last < minimum_gap || !cocos2d::FileUtils::getInstance()->isFileExist(resource)) return;
   last = now;
@@ -632,7 +647,7 @@ void KitchenAudio::PlaySoundCheck() {
 void KitchenAudio::SetVolume(float volume) {
   const float value = std::max(0.0f, std::min(1.0f, volume));
   if (value == volume_) return;
-  // 只在调音量时清掉旧声音，恢复游戏后按实际工位状态重新播放。
+  // 清掉旧音量下的声音，按工位当前状态重新播放
   StopAll();
   volume_ = value;
 }
@@ -642,4 +657,4 @@ void KitchenAudio::SetMuted(bool muted) {
   muted_ = muted;
   if (muted_) StopAll();
 }
-}  // namespace kitchen
+}

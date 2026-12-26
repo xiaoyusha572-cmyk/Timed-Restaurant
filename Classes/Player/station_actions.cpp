@@ -8,6 +8,7 @@ constexpr int kChopStation = 6;
 constexpr int kWasteStation = 8;
 constexpr int kServeStation = 10;
 
+// 出餐结果对应的提示
 std::string DeliveryFeedback(const DeliveryResult& result) {
   switch (result.status) {
     case DeliveryStatus::Served:
@@ -27,6 +28,7 @@ std::string DeliveryFeedback(const DeliveryResult& result) {
   return "";
 }
 
+// 每种工位操作对应的提示
 const char* StationFeedback(InteractionStatus status) {
   switch (status) {
     case InteractionStatus::PlacedForChopping:
@@ -71,8 +73,9 @@ const char* StationFeedback(InteractionStatus status) {
     default: return "当前无法操作";
   }
 }
-}  // namespace
+}
 
+// 按地图标记注册工位，缺少的可选工位直接跳过
 bool RegisterKitchenStations(FoodStations& stations, const ReviewLayout& rows) {
   if (FindMarker(rows, '4').x >= 0 &&
       !stations.AddStation(kSteamerStation, StationKind::Steamer))
@@ -80,7 +83,7 @@ bool RegisterKitchenStations(FoodStations& stations, const ReviewLayout& rows) {
   if (!stations.AddStation(kWasteStation, StationKind::WasteBin)) return false;
   for (char marker : std::string("1235C")) {
     if (FindMarker(rows, marker).x >= 0 &&
-        !stations.AddMenuSupplyStation(LayoutStationId(marker)))
+        !stations.AddMenuSupply(LayoutStationId(marker)))
       return false;
   }
   if (!stations.AddStation(kChopStation, StationKind::CuttingBoard) ||
@@ -94,7 +97,7 @@ bool RegisterKitchenStations(FoodStations& stations, const ReviewLayout& rows) {
          stations.EnableRelocation(kStoveStation, kStoveInterval);
 }
 
-// 根据工位和手持物品显示操作提示。
+// 根据手里的物品和工位状态提示下一步操作
 std::string ActionHint(const FoodStations& stations, int id, int hand) {
   if (id == kServeStation) return stations.GetPlate(hand) ? "提交餐盘" : "请先拿盘";
   StationSnapshot state{};
@@ -149,12 +152,13 @@ std::string ActionHint(const FoodStations& stations, int id, int hand) {
   }
 }
 
-// 同一份食材换人接手时，手里的编号和加工状态都能看见。
+// 手持物名称和加工状态
 std::string HeldName(const FoodStations& stations, int id) {
   if (id == kEmptyHand) return "空";
   const auto tag = " #" + std::to_string(id);
   if (const auto* plate = stations.GetPlate(id)) {
     const auto guide = InspectPlate(*plate);
+    // 组合菜还没配齐时，标出缺少的食材
     if (guide.missing)
       return std::string(IngredientName(plate->front().ingredient)) + "已装盘 · 缺" +
              CookingSteps(*guide.missing) + tag;
@@ -181,7 +185,7 @@ std::string HeldName(const FoodStations& stations, int id) {
   return name + tag;
 }
 
-// The handler runs synchronously. Only PlayerHands commits an accepted ID.
+// 操作由工位处理，成功后才更新手里的物品
 std::string InteractAt(KitchenRound& round, PlayerHands& hands, Player player,
                        const KitchenMap& map, Cell cell, Facing facing,
                        StationActionFeedback* event, DeliveryResult* delivery) {
@@ -190,10 +194,12 @@ std::string InteractAt(KitchenRound& round, PlayerHands& hands, Player player,
   auto handle = [&](const StationRequest& request) -> StationReply {
     const auto actor = static_cast<unsigned>(request.player);
     if (event) event->station = request.station_id;
+    // 出餐口要先匹配订单，其他工位直接处理取放
     if (request.station_id == kServeStation) {
       const auto result = round.SubmitHeldPlate(actor, request.held_item_id);
       if (delivery) *delivery = result;
       feedback = DeliveryFeedback(result);
+      // 交了半成品时保留餐盘，方便继续补料
       if (result.status == DeliveryStatus::InvalidRecipe) {
         const auto* plate = round.Stations().GetPlate(request.held_item_id);
         if (plate) {
@@ -222,4 +228,4 @@ std::string InteractAt(KitchenRound& round, PlayerHands& hands, Player player,
     return "前方没有工位";
   return feedback;
 }
-}  // namespace kitchen
+}

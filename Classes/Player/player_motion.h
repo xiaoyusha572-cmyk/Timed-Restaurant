@@ -1,5 +1,4 @@
-#ifndef TIMED_RESTAURANT_CLASSES_PLAYER_PLAYER_MOTION_H_
-#define TIMED_RESTAURANT_CLASSES_PLAYER_PLAYER_MOTION_H_
+#pragma once
 
 #include <algorithm>
 #include <array>
@@ -10,7 +9,7 @@
 #include "Player/DualInput.h"
 
 namespace kitchen {
-// Position is the center of a marker, measured in design-space points.
+// 厨师在地图上的中心坐标
 struct PlayerPosition {
   float x;
   float y;
@@ -18,13 +17,13 @@ struct PlayerPosition {
 
 constexpr float kWalkSpeed = 80.f;
 
-// Advances one player inside the review area's center-coordinate bounds.
-// Direction comes from DualInput (each component is -1, 0, or 1).
+// 单人移动的方向和距离
 inline PlayerPosition AdvancePlayer(PlayerPosition position,
                                     Direction direction, float seconds,
                                     PlayerPosition minimum,
                                     PlayerPosition maximum) {
   if (!(seconds > 0) || !std::isfinite(seconds)) return position;
+  // 先把方向向量的长度算出来，避免斜走比直走快
   const float length =
       std::sqrt(direction.x * direction.x + direction.y * direction.y);
   if (length == 0) return position;
@@ -34,7 +33,7 @@ inline PlayerPosition AdvancePlayer(PlayerPosition position,
       std::max(minimum.y,
                std::min(maximum.y, position.y + direction.y * step))};
 }
-// Map-local coordinates, with the origin at the bottom left of tile (0, 0).
+// 地图左下角是坐标原点
 constexpr int kTileSize = 40;
 constexpr int kFootRadius = 10;
 
@@ -45,13 +44,12 @@ inline PlayerPosition StationCenter(Cell cell) {
 inline int FirstFootCell(float center) {
   return static_cast<int>(std::floor((center - kFootRadius) / kTileSize));
 }
+// 脚刚好贴着格子边缘时，不算踩进下一格
 inline int LastFootCell(float center) {
   return static_cast<int>(std::ceil((center + kFootRadius) / kTileSize)) - 1;
 }
 
-// Scan each crossed tile edge, including on long frames. Contact is allowed;
-// entering a solid tile is not. Both movement and station relocation use the
-// same half-open footprint.
+// 沿移动方向逐格检查，防止掉帧时穿过墙或工位
 inline float SweepAxis(const KitchenMap& map, bool horizontal, float from,
                        float to, float across) {
   if (from == to) return from;
@@ -71,6 +69,7 @@ inline float SweepAxis(const KitchenMap& map, bool horizontal, float from,
   return to;
 }
 
+// 先走横向再走纵向，碰到墙后还能沿墙移动
 inline PlayerPosition MoveOnMap(const KitchenMap& map, PlayerPosition from,
                                 Direction direction, float seconds) {
   auto to = AdvancePlayer(
@@ -82,8 +81,8 @@ inline PlayerPosition MoveOnMap(const KitchenMap& map, PlayerPosition from,
   return to;
 }
 
-// Combined upright capsule for the two coats. Ignore transparent margins,
-// badges and arrows. Adjacent tile centers (40 points) still clear each other.
+// 两名厨师之间的最小间距
+// 碰撞范围按身体轮廓计算，不把箭头和透明边缘算进去
 constexpr float kChefGapX = 21.f;
 constexpr float kChefGapY = 39.f;
 constexpr float kStraight = kChefGapY - kChefGapX;
@@ -92,12 +91,12 @@ inline float ChefCapOffset(float dy) {
   return std::max(0.f, std::abs(dy) - kStraight);
 }
 
+// 用圆弧算出两人侧身经过时要留出的距离
 inline float ChefArc(float offset) {
   return std::sqrt(std::max(0.f, kChefGapX * kChefGapX - offset * offset));
 }
 
-// Limit only inward motion along the contact normal. Never push a stationary
-// player or move a chef backwards if an existing save starts too close.
+// 只限制两人互相靠近的那段距离，不把站着的人推走
 inline void LimitApproach(float a, float b, float gap, float& next_a,
                           float& next_b) {
   if (a > b) {
@@ -111,13 +110,14 @@ inline void LimitApproach(float a, float b, float gap, float& next_a,
   } else if (next_b >= b) {
     next_a = next_b - spacing;
   } else {
+    // 两个人同时往前走时，按各自的步长分配剩下的空间
     const float share = (next_a - a) / ((next_a - a) + (b - next_b));
     next_a = a + (b - a - spacing) * share;
     next_b = next_a + spacing;
   }
 }
 
-// Match the map sweep order so a long frame cannot swap the two players.
+// 先算完两人的横向移动，再一起处理纵向移动
 inline std::array<PlayerPosition, 2> MovePairStep(
     const KitchenMap& map, const std::array<PlayerPosition, 2>& from,
     const std::array<Direction, 2>& directions, float seconds) {
@@ -142,13 +142,13 @@ inline std::array<PlayerPosition, 2> MovePairStep(
   return next;
 }
 
-// A long frame must not let perpendicular paths cross between axis sweeps.
-// Subdivide only slow frames. Bound work by the longest map traversal.
+// 一帧走得太远时拆成几小步，避免两人迎面穿过去
 inline std::array<PlayerPosition, 2> MovePair(
     const KitchenMap& map, const std::array<PlayerPosition, 2>& from,
     const std::array<Direction, 2>& directions, float seconds) {
   if (!(seconds > 0) || !std::isfinite(seconds)) return from;
   constexpr float kStepSeconds = kChefGapX / (4.f * kWalkSpeed);
+  // 按地图大小限制步数，避免卡顿后一次计算太久
   const float limit = 2.f * (map.Width() + map.Height()) * kTileSize / kWalkSpeed;
   seconds = std::min(seconds, limit);
   const int count = static_cast<int>(std::ceil(seconds / kStepSeconds));
@@ -158,6 +158,7 @@ inline std::array<PlayerPosition, 2> MovePair(
   return next;
 }
 
+// 厨师脚下覆盖的格子
 inline std::vector<Cell> PlayerFootprint(PlayerPosition position) {
   std::vector<Cell> cells;
   for (int y = FirstFootCell(position.y); y <= LastFootCell(position.y); ++y)
@@ -165,7 +166,7 @@ inline std::vector<Cell> PlayerFootprint(PlayerPosition position) {
       cells.push_back({x, y});
   return cells;
 }
-// Prefer the center lane, then check lanes touched by the feet.
+// 先看正前方，没找到工位再检查脚边相邻的格子
 inline Cell InteractionCell(const KitchenMap& map, PlayerPosition position,
                             Facing facing) {
   const Cell center{static_cast<int>(position.x / kTileSize),
@@ -180,6 +181,4 @@ inline Cell InteractionCell(const KitchenMap& map, PlayerPosition position,
   return center;
 }
 
-}  // namespace kitchen
-
-#endif  // TIMED_RESTAURANT_CLASSES_PLAYER_PLAYER_MOTION_H_
+}

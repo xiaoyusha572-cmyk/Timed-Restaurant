@@ -15,17 +15,20 @@ enum class IngredientState { Raw, Prepared, Burned };
 
 constexpr int kNoContributor = -1;
 
+// 每完成一步就记下是谁做的
 struct StepContribution {
     Step step;
     unsigned playerIndex;
 };
 
+// 换人接手后，之前的贡献仍然跟着这份食材
 struct IngredientContributions {
     int suppliedBy = kNoContributor;
     std::vector<StepContribution> processing;
-    int platedBy = kNoContributor; // 该份食材首次成功入盘的玩家。
+    int platedBy = kNoContributor;  // 第一次把这份食材装盘的玩家
 };
 
+// 餐盘里的每份食材都保留自己的加工记录
 struct PlateIngredient {
     PlateIngredient() = default;
     PlateIngredient(Ingredient type, IngredientState condition, std::vector<Step> processing = {})
@@ -33,13 +36,14 @@ struct PlateIngredient {
 
     Ingredient ingredient = Ingredient::Meat;
     IngredientState state = IngredientState::Raw;
-    std::vector<Step> steps; // 按实际加工的先后顺序记录。
+    std::vector<Step> steps;  // 实际的加工顺序
     IngredientContributions contributions;
 };
 
 using Plate = std::vector<PlateIngredient>;
 using OrderId = std::size_t;
 
+// 菜谱的每个步骤都有对应的分值
 struct IngredientRequirement {
     Ingredient ingredient;
     std::vector<Step> steps;
@@ -48,7 +52,7 @@ struct IngredientRequirement {
 
 constexpr int kPlatingPoints = 4;
 constexpr int kServingPoints = 2;
-// 150 秒正式关卡按实测的三、四、五单得分分档。
+// 单人和双人共用这三个星级分数
 constexpr int kStarScores[] = {75, 105, 130};
 inline int RoundStars(int score) {
     return score >= kStarScores[2] ? 3 : score >= kStarScores[1] ? 2 : score >= kStarScores[0] ? 1 : 0;
@@ -56,18 +60,19 @@ inline int RoundStars(int score) {
 
 using PlayerPoints = std::array<int, 2>;
 
+// 一道菜需要哪些食材，做完能得多少分，都由菜谱决定
 struct Recipe {
     std::string id;
     std::string name;
     std::vector<IngredientRequirement> ingredients;
     int points;
-    double minimumSeconds;
+    double minimumSeconds;  // 补单时参考的预计用时，单位是秒
 };
 
 const std::vector<Recipe>& Recipes();
 const Recipe* FindRecipe(const std::string& id);
-const Recipe* RecognizeRecipe(const Plate& plate);
-// 只用来提示怎么补齐餐盘，能不能交单仍由 SubmitPlate 判断。
+const Recipe* RecipeFor(const Plate& plate);
+// 缺料提示只说明还差什么，出餐时仍要核对订单
 struct PlateGuide {
     const Recipe* recipe;
     const IngredientRequirement* missing;
@@ -80,22 +85,23 @@ const char* PlatingHint(const Recipe& recipe);
 
 struct OrderSeed {
     std::string recipeId;
-    double timeLimit; // 从订单出现开始算，单位是秒。
+    double timeLimit;  // 订单出现后还能做多少秒
 };
 
 struct ScheduledOrder {
-    double opensAtSeconds; // 从开局到这张订单出现的秒数。
+    double opensAtSeconds;  // 开局多少秒后出现
     OrderSeed order;
 };
 
 struct RoundConfig {
-    double timeLimit; // 整局时长，单位是秒。
+    double timeLimit;  // 本局一共能玩多少秒
     int targetScore;
     std::vector<OrderSeed> orders;
-    std::vector<ScheduledOrder> scheduledOrders; // 按出现时间排列，同一时刻按配置顺序出现。
-    std::vector<OrderSeed> refillOrders; // 正式地图按菜谱轮换补单，自定义定时关卡留空。
+    std::vector<ScheduledOrder> scheduledOrders;  // 按预定时间发出的订单
+    std::vector<OrderSeed> refillOrders;  // 有空位时轮换补单的菜谱
 };
 
+// 已超时和打烊时关闭的订单分开统计
 enum class OrderStatus { Active, Served, Expired, Closed };
 enum class RoundStatus { Ready, Running, Paused, Finished };
 enum class ScoringMode { Standard, Streak };
@@ -110,14 +116,16 @@ enum class DeliveryStatus {
     PlateUnavailable
 };
 
+// 记录这一次出餐的结果
 struct DeliveryResult {
     DeliveryStatus status;
-    OrderId orderId; // 交付失败时为 0。
-    int points; // 菜谱的基础分，连单奖励另外显示。
+    OrderId orderId;  // 交付失败时为零
+    int points;  // 这道菜的基础分，不含连单奖
     int bonus;
     PlayerPoints playerPoints;
 };
 
+// 定时关卡最多同时有四单，正式关卡保持三单
 constexpr std::size_t kMaxOrders = 4;
 constexpr std::size_t kCounterSlots = 3;
 struct HudOrder {
@@ -128,6 +136,7 @@ struct HudOrder {
     double timeLimit;
 };
 
+// 界面读取这份数据，不直接修改局内订单
 struct HudSnapshot {
     RoundStatus status;
     double remainingSeconds;
@@ -143,24 +152,25 @@ struct HudSnapshot {
     PlayerPoints playerPoints;
 };
 
-// 游戏场景在主线程使用它，一局共用一个 OrderFlow。
+// 一局共用一份订单和得分记录
 class OrderFlow {
 public:
-    // 开局设置有误时，保留当前这一局。
+    // 开局设置有误时保留当前这一局
     bool Start(const RoundConfig& config, ScoringMode mode = ScoringMode::Standard);
     bool Pause();
     bool Resume();
     bool Restart();
 
-    // 每帧调一次，把实际经过的秒数传给角色和工位。
+    // 返回本帧实际经过的游戏时间
     double Advance(double elapsedSeconds);
 
-    // 返回本局内唯一的订单号，添加失败时返回 0。
+    // 新订单会拿到本局唯一的编号，添加失败时返回零
     OrderId AddOrder(const OrderSeed& seed);
 
-    // 单元测试和控制台演示使用，默认由 P1 交付。
+    // 测试时默认由一号玩家出餐
     DeliveryResult SubmitPlate(const Plate& plate);
-    // 找到有效订单后执行回调。回调只操作餐盘，返回成功才结算订单和分数。
+    // 找到有效订单后才尝试收盘
+    // 只有收盘成功才记分
     DeliveryResult SubmitPlate(const Plate& plate, const std::function<bool()>& consume,
                                unsigned server = 0);
 
@@ -171,7 +181,7 @@ private:
     struct Order {
         OrderId id;
         const Recipe* recipe;
-        double expiresAt;
+        double expiresAt;  // 从开局算起的截止时刻
         OrderStatus status;
         double timeLimit;
         double servedAt = 0;
@@ -186,7 +196,7 @@ private:
     RoundConfig config_{};
     RoundStatus status_ = RoundStatus::Ready;
     double elapsedSeconds_ = 0.0;
-    double clockError_ = 0.0;
+    double clockError_ = 0.0;  // 上一次累加时间时的舍入误差
     std::size_t nextScheduledOrder_ = 0;
     std::size_t nextRefill_ = 0;
     long long score_ = 0;
@@ -200,4 +210,4 @@ private:
     PlayerPoints playerPoints_{};
 };
 
-} // namespace kitchen
+}

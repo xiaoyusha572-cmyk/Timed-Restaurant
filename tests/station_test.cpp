@@ -22,8 +22,8 @@ void Require(bool passed, const char* description) {
     }
 }
 
-void CheckCookingAndDelivery(FoodStations& kitchen, OrderFlow& orders) {
-    // 走取料、加工、装盘、出餐，核对抢取、持盘人校验和收盘后的物品状态。
+void Check_CookServe(FoodStations& kitchen, OrderFlow& orders) {
+    // 从取料一直试到出餐，确认同一份食材只能被拿走一次
     const auto raw = kitchen.TryInteract({0, 1, kNoFoodItem});
     Require(raw.status == InteractionStatus::Supplied && raw.heldItem != kNoFoodItem,
         "supply creates a held ingredient");
@@ -62,9 +62,9 @@ void CheckCookingAndDelivery(FoodStations& kitchen, OrderFlow& orders) {
         plate->front().state == IngredientState::Prepared &&
         plate->front().steps == std::vector<Step>{Step::Heat},
         "plate shares C's exact data contract");
-    Require(!kitchen.ConsumeServedPlate(1, plated.heldItem), "wrong player cannot consume");
+    Require(!kitchen.ConsumePlate(1, plated.heldItem), "wrong player cannot consume");
     const auto delivered = orders.SubmitPlate(*plate, [&] {
-        return kitchen.ConsumeServedPlate(0, plated.heldItem);
+        return kitchen.ConsumePlate(0, plated.heldItem);
     });
     Require(delivered.status == DeliveryStatus::Served && delivered.points == 20,
         "C accepts the actual plate and awards 20 points");
@@ -72,8 +72,8 @@ void CheckCookingAndDelivery(FoodStations& kitchen, OrderFlow& orders) {
         "serving consumes only the correct player's plate");
 }
 
-void CheckBurnAndReset(FoodStations& kitchen, OrderFlow& orders) {
-    // 核对订单暂停对烤炉计时的影响，以及焦食、清理和重开的状态。
+void Check_BurnReset(FoodStations& kitchen, OrderFlow& orders) {
+    // 暂停时食材不能继续烤，重开后炉内应该是空的
     const auto first = kitchen.TryInteract({0, 1, kNoFoodItem});
     const auto second = kitchen.TryInteract({1, 1, kNoFoodItem});
     Require(kitchen.TryInteract({0, 7, first.heldItem}).status ==
@@ -125,7 +125,8 @@ void CheckBurnAndReset(FoodStations& kitchen, OrderFlow& orders) {
         "new food cannot alias an old item");
 }
 
-void CheckSharedCuttingBoard(FoodStations& kitchen) {
+// 检查两人同时使用一块砧板时谁能放下食材
+void Check_SharedBoard(FoodStations& kitchen) {
     const auto raw = kitchen.TryInteract({0, kTomatoSupply, kNoFoodItem});
     Require(kitchen.TryInteract({0, kCuttingBoard, raw.heldItem}).Accepted(),
         "first player loads the cutting board");
@@ -139,7 +140,8 @@ void CheckSharedCuttingBoard(FoodStations& kitchen) {
         "only one player can take the chopped food");
 }
 
-void CheckRoastedTomato(FoodStations& kitchen, OrderFlow& orders) {
+// 保留早期烤番茄的例子，检查原来的加工流程
+void Check_RoastTomato(FoodStations& kitchen, OrderFlow& orders) {
     const auto tomato = kitchen.TryInteract({0, kTomatoSupply, kNoFoodItem});
     const auto lettuce = kitchen.TryInteract({1, kLettuceSupply, kNoFoodItem});
     const auto* raw = kitchen.GetIngredient(tomato.heldItem);
@@ -194,14 +196,15 @@ void CheckRoastedTomato(FoodStations& kitchen, OrderFlow& orders) {
         !kitchen.GetIngredient(tomato.heldItem) && !kitchen.GetIngredient(heldPlate.heldItem),
         "plating preserves the order of processing steps and consumes the ingredient ID");
     const auto delivered = orders.SubmitPlate(*plate, [&] {
-        return kitchen.ConsumeServedPlate(0, heldPlate.heldItem);
+        return kitchen.ConsumePlate(0, heldPlate.heldItem);
     }, 0);
     Require(delivered.status == DeliveryStatus::Served && delivered.points == 25 &&
         !kitchen.GetPlate(heldPlate.heldItem),
         "C accepts a real sequentially processed dish");
 }
 
-ItemId ChopFromSupply(FoodStations& kitchen, unsigned player, StationId supply) {
+// 从供料点取一份食材并切好
+ItemId TakeAndChop(FoodStations& kitchen, unsigned player, StationId supply) {
     const auto raw = kitchen.TryInteract({player, supply, kNoFoodItem});
     Require(raw.status == InteractionStatus::Supplied &&
         kitchen.TryInteract({player, kCuttingBoard, raw.heldItem}).status ==
@@ -215,9 +218,10 @@ ItemId ChopFromSupply(FoodStations& kitchen, unsigned player, StationId supply) 
     return taken.heldItem;
 }
 
-void CheckSaladAndPlateTransfer(FoodStations& kitchen, OrderFlow& orders) {
-    const ItemId egg = ChopFromSupply(kitchen, 0, 5);
-    const ItemId cucumber = ChopFromSupply(kitchen, 1, 11);
+// 两人合做一盘凉菜，再换人端盘
+void Check_SaladPass(FoodStations& kitchen, OrderFlow& orders) {
+    const ItemId egg = TakeAndChop(kitchen, 0, 5);
+    const ItemId cucumber = TakeAndChop(kitchen, 1, 11);
     Require(kitchen.TryInteract({0, 9, egg}).status == InteractionStatus::Plated,
         "the first ingredient creates a plate");
     const auto incomplete = kitchen.TryInteract({0, 9, kNoFoodItem});
@@ -240,7 +244,7 @@ void CheckSaladAndPlateTransfer(FoodStations& kitchen, OrderFlow& orders) {
         plate->at(1).steps == std::vector<Step>{Step::Chop},
         "each ingredient keeps its own processing record");
     const auto delivered = orders.SubmitPlate(*plate, [&] {
-        return kitchen.ConsumeServedPlate(1, finished.heldItem);
+        return kitchen.ConsumePlate(1, finished.heldItem);
     }, 1);
     Require(delivered.status == DeliveryStatus::Served && delivered.points == 30 &&
         !kitchen.GetPlate(finished.heldItem),
@@ -256,10 +260,11 @@ void CheckSaladAndPlateTransfer(FoodStations& kitchen, OrderFlow& orders) {
         "reset clears board contents and invalidates the old ingredient");
 }
 
-void CheckSteamingAndMixedPlate(FoodStations& kitchen, OrderFlow& orders) {
+// 分两次蒸好食材，再放到同一只盘里
+void Check_SteamMix(FoodStations& kitchen, OrderFlow& orders) {
     Require(orders.Start({60.0, 20, {{"honey-ribs", 45.0}}}),
         "start a round with the existing menu");
-    const auto tomato = ChopFromSupply(kitchen, 0, kTomatoSupply);
+    const auto tomato = TakeAndChop(kitchen, 0, kTomatoSupply);
     const auto started = kitchen.TryInteract({0, kSteamer, tomato});
     Require(started.Accepted() && started.status == InteractionStatus::StartedSteaming &&
         started.heldItem == kNoFoodItem, "the steamer takes the chopped tomato");
@@ -293,7 +298,7 @@ void CheckSteamingAndMixedPlate(FoodStations& kitchen, OrderFlow& orders) {
     Require(grilled.heldItem == meat.heldItem &&
         kitchen.TryInteract({0, 9, grilled.heldItem}).status == InteractionStatus::Plated,
         "grilled meat joins the same plate");
-    const auto lettuce = ChopFromSupply(kitchen, 1, kLettuceSupply);
+    const auto lettuce = TakeAndChop(kitchen, 1, kLettuceSupply);
     Require(kitchen.TryInteract({1, 9, lettuce}).status == InteractionStatus::Plated,
         "lettuce joins the same plate");
     const auto combined = kitchen.TryInteract({1, 9, kNoFoodItem});
@@ -321,7 +326,7 @@ void CheckSteamingAndMixedPlate(FoodStations& kitchen, OrderFlow& orders) {
 }
 
 void CheckRelocation(FoodStations& kitchen, OrderFlow& orders) {
-    // 模拟被地图挡住后的重试，同时检查炉内那份食材的进度和归属。
+    // 移炉受阻后再试一次，确认炉里的食材和加工进度还在
     Require(orders.Start({30.0, 0, {}}) &&
         !kitchen.EnableRelocation(7, std::numeric_limits<double>::infinity()) &&
         !kitchen.EnableRelocation(7, 0.0) && !kitchen.EnableRelocation(99, 2.0) &&
@@ -385,11 +390,11 @@ ItemId PrepareMenuIngredient(FoodStations& kitchen, unsigned player,
         Require(result.status == InteractionStatus::Supplied, "menu supply has the requested food");
         return result.heldItem;
     }
-    return ChopFromSupply(kitchen, player, ingredient.supply);
+    return TakeAndChop(kitchen, player, ingredient.supply);
 }
 
 void CheckMenuDish(FoodStations& kitchen, const std::vector<MenuIngredient>& ingredients) {
-    // 逐份按菜谱加工，验证合盘后仍能读出各自的加工顺序和归属。
+    // 合盘后逐份核对加工顺序和负责的玩家
     kitchen.Reset();
     for (std::size_t i = 0; i < ingredients.size(); ++i) {
         const auto player = static_cast<unsigned>(i % 2);
@@ -434,7 +439,8 @@ void CheckMenuDish(FoodStations& kitchen, const std::vector<MenuIngredient>& ing
 }
 
 void CheckContributionHandoff(FoodStations& kitchen) {
-    // P1 取料并装盘，P2 切配并启动蒸制，取熟食和端盘不改变加工归属。
+    // P1 取料和装盘，P2 切菜和蒸菜
+    // 换人取菜不能把加工分一起转走
     kitchen.Reset();
     const auto supplied = kitchen.TryInteract({0, 2, kNoFoodItem});
     const auto item = supplied.heldItem;
@@ -469,17 +475,17 @@ void CheckContributionHandoff(FoodStations& kitchen) {
         "returning and taking the plate does not claim the assembly credit");
     Require(kitchen.TryInteract({1, kWasteBin, plateId}).status == InteractionStatus::Discarded &&
         !kitchen.GetPlate(plateId) &&
-        !kitchen.ConsumeServedPlate(1, plateId),
+        !kitchen.ConsumePlate(1, plateId),
         "discarded plate and contributions are no longer available for delivery");
 }
 
-} // namespace
+}
 
 int main() {
     FoodStations kitchen;
     OrderFlow orders;
-    Require(kitchen.AddMenuSupplyStation(1) && kitchen.AddMenuSupplyStation(5) &&
-        kitchen.AddMenuSupplyStation(11) &&
+    Require(kitchen.AddMenuSupply(1) && kitchen.AddMenuSupply(5) &&
+        kitchen.AddMenuSupply(11) &&
         kitchen.AddStation(kTomatoSupply, StationKind::Supply, Ingredient::Eggplant) &&
         kitchen.AddStation(kLettuceSupply, StationKind::Supply, Ingredient::Lettuce) &&
         kitchen.AddStation(kCuttingBoard, StationKind::CuttingBoard) &&
@@ -491,28 +497,28 @@ int main() {
         !kitchen.AddStation(0, StationKind::Stove),
         "station IDs must be positive and unique");
     Require(orders.Start({60.0, 20, {{"honey-ribs", 25.0}}}), "start a honey-ribs order");
-    CheckCookingAndDelivery(kitchen, orders);
-    CheckBurnAndReset(kitchen, orders);
+    Check_CookServe(kitchen, orders);
+    Check_BurnReset(kitchen, orders);
     kitchen.Reset();
-    CheckSharedCuttingBoard(kitchen);
+    Check_SharedBoard(kitchen);
     kitchen.Reset();
     Require(orders.Start({60.0, 55, {{"garlic-eggplant", 25.0}, {"century-cucumber", 25.0}}}),
         "start chopped and sequentially processed orders");
-    CheckRoastedTomato(kitchen, orders);
+    Check_RoastTomato(kitchen, orders);
     kitchen.Reset();
-    CheckSaladAndPlateTransfer(kitchen, orders);
+    Check_SaladPass(kitchen, orders);
     Require(orders.GetHud().score == 55, "C records both correct stage-two dishes");
     kitchen.Reset();
-    CheckSteamingAndMixedPlate(kitchen, orders);
+    Check_SteamMix(kitchen, orders);
     kitchen.Reset();
     CheckRelocation(kitchen, orders);
 
-    // 使用正式供料编号分别覆盖五道菜和双人接手同一份食材的场景。
+    // 用游戏里的供料点逐一试做五道菜
     FoodStations menu;
-    Require(menu.AddMenuSupplyStation(1) && menu.AddMenuSupplyStation(2) &&
-        menu.AddMenuSupplyStation(3) && menu.AddMenuSupplyStation(5) &&
-        menu.AddMenuSupplyStation(11) && !menu.AddMenuSupplyStation(4) &&
-        !menu.AddMenuSupplyStation(11) && menu.AddStation(kCuttingBoard, StationKind::CuttingBoard) &&
+    Require(menu.AddMenuSupply(1) && menu.AddMenuSupply(2) &&
+        menu.AddMenuSupply(3) && menu.AddMenuSupply(5) &&
+        menu.AddMenuSupply(11) && !menu.AddMenuSupply(4) &&
+        !menu.AddMenuSupply(11) && menu.AddStation(kCuttingBoard, StationKind::CuttingBoard) &&
         menu.AddStation(kSteamer, StationKind::Steamer) && menu.AddStation(7, StationKind::Stove) &&
         menu.AddStation(kWasteBin, StationKind::WasteBin) && menu.AddStation(9, StationKind::Plating),
         "register all five menu supplies without claiming another station's ID");

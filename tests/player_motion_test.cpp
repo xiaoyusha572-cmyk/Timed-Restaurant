@@ -5,6 +5,7 @@
 
 #include "Player/player_interaction.h"
 
+// 检查两名厨师在地图里移动时能走到哪里
 int main() {
   using namespace kitchen;
   const PlayerPosition start{100, 100}, low{20, 20}, high{460, 300};
@@ -132,7 +133,7 @@ int main() {
   pair = MovePair(*floor, {{{60, 100}, {180, 138}}}, inward, 1);
   assert(near(pair[1].x - pair[0].x, std::sqrt(41.f)));
 
-  // Screenshot regression: the lower chef can close the diagonal gap.
+  // 两人斜着靠近时，下方的厨师应该还能往前走
   const std::array<Direction, 2> left{{{0, 0}, {-1, 0}}};
   pair = MovePair(*floor, {{{80, 126}, {106, 100}}}, left, .05f);
   assert(near(pair[1].x, 102));
@@ -143,7 +144,7 @@ int main() {
   pair = MovePair(*floor, pair, {{{0, 0}, {1, 0}}}, .1f);
   assert(pair[1].x > 106);
 
-  // Cross in all four directions with either chef leading, including a stall.
+  // 两人轮流先走，四个方向都试一次，中途再停一下
   for (int fps : {1, 30, 60, 120}) {
     for (int horizontal : {-1, 1}) {
       for (int vertical : {-1, 1}) {
@@ -171,7 +172,7 @@ int main() {
     }
   }
 
-  // Near an island, the old 17-point offset hid the other chef's body.
+  // 在岛台旁错开 17 个单位时，也要检查另一名厨师的位置
   std::vector<int> tiles(36);
   tiles[3 * 6 + 2] = -1;
   tiles[5 * 6 + 3] = 9;

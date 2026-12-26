@@ -1,5 +1,4 @@
-#ifndef TIMED_RESTAURANT_CLASSES_PLAYER_PLAYER_INTERACTION_H_
-#define TIMED_RESTAURANT_CLASSES_PLAYER_PLAYER_INTERACTION_H_
+#pragma once
 
 #include <array>
 #include <cstddef>
@@ -10,12 +9,14 @@
 namespace kitchen {
 constexpr int kEmptyHand = 0;
 
+// 发给工位的操作请求
 struct StationRequest {
   Player player;
   int station_id;
   int held_item_id;
 };
 
+// 工位处理后的持物结果
 struct StationReply {
   bool accepted;
   int held_item_id;
@@ -23,8 +24,7 @@ struct StationReply {
 
 enum class InteractionOutcome { kNoStation, kRejected, kAccepted };
 
-// Applies synchronous station replies in input order on the game thread.
-// The station handler owns the item and processing rules.
+// 按玩家操作的先后顺序更新手上的物品
 class PlayerHands {
  public:
   int HeldItem(Player player) const {
@@ -39,6 +39,7 @@ class PlayerHands {
 
     auto& held_item = held_items_.at(static_cast<std::size_t>(player));
     const StationReply reply = handle_station({player, station_id, held_item});
+    // 工位拒绝操作时保留原来的物品
     if (!reply.accepted) return InteractionOutcome::kRejected;
     held_item = reply.held_item_id;
     return InteractionOutcome::kAccepted;
@@ -49,6 +50,4 @@ class PlayerHands {
  private:
   std::array<int, 2> held_items_{};
 };
-}  // namespace kitchen
-
-#endif  // TIMED_RESTAURANT_CLASSES_PLAYER_PLAYER_INTERACTION_H_
+}

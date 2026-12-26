@@ -8,6 +8,7 @@
 #include "Player/station_actions.h"
 namespace {
 using namespace kitchen;
+// 按实际走路和操作的时间模拟一局游戏
 struct KitchenRoute {
   ReviewLayout rows;
   std::unique_ptr<KitchenMap> map;
@@ -20,7 +21,7 @@ struct KitchenRoute {
   const Action actions[4] = {Action::Left, Action::Right, Action::Up,
                              Action::Down};
   explicit KitchenRoute(const ReviewLevel& level)
-      : rows(level.layout), map(LoadReviewLayout(rows)) {
+      : rows(level.layout), map(LoadLayout(rows)) {
     if (!map || !round.StartLevel(level) ||
         !RegisterKitchenStations(round.Stations(), rows))
       throw std::runtime_error("start");
@@ -53,7 +54,7 @@ struct KitchenRoute {
     control.Set(Player(a), actions[dir], false);
     ++walked;
   }
-  // 每走一格重新找路，炉子可能换了位置，另一位厨师也不能穿过。
+  // 每走一格重新找路，烤炉和另一名厨师都可能换位置
   int aim(int a, int id) {
     for (int hops = 0; hops < 80; ++hops) {
       struct Route {
@@ -111,7 +112,7 @@ struct KitchenRoute {
       std::cout << "  serve@" << t << " #" << r.orderId << " +" << r.points
                 << "+" << r.bonus;
     }
-    // 每次按键留四分之一秒，取料、装盘和出餐都计入耗时。
+    // 每次按键算四分之一秒，取料和出餐也要花时间
     step(15);
   }
   void chop(int a) {
@@ -128,7 +129,7 @@ struct KitchenRoute {
     use(a, 10);
   }
   void run(bool night, int coop) {
-    // 单人由 P1 做完，双人交替操作，双食材菜由两人各做一份。
+    // 单人由 P1 做完，双人做拼盘时每人负责一份食材
     int a = 0, b = coop;
     auto ribs = [&]() {
       use(b, 1);
@@ -199,12 +200,12 @@ struct KitchenRoute {
       throw std::runtime_error("round did not reset");
   }
 };
-}  // namespace
+}
 int main() {
   using namespace kitchen;
   std::cout << std::fixed << std::setprecision(2);
   int bad = 0;
-  for (auto& l : ReviewLevels())
+  for (auto& l : Levels())
     for (int c = 0; c < 2; ++c) {
       auto level = l;
       level.solo = c == 0;

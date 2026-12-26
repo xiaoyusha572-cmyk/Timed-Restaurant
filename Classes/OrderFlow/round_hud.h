@@ -8,9 +8,11 @@
 namespace kitchen {
 namespace screen {
 
+// 关卡卡片上显示当前玩法的最佳成绩
 void DrawLevelRecord(cocos2d::Node* card, const ReviewLevel& level, cocos2d::Color3B accent);
 
-// Nodes belong to the scene. One view is shared by the frame and input callbacks.
+// 同一局的按键和画面更新共用这份界面
+// 界面节点跟随场景释放
 class RoundHud {
  public:
   using Key = cocos2d::EventKeyboard::KeyCode;
@@ -27,6 +29,7 @@ class RoundHud {
   void StoveBurned(bool burned);
 
  private:
+  // 一张订单卡保存自己的编号和显示状态
   struct Ticket {
     OrderId id;
     cocos2d::Node* node;
@@ -71,6 +74,7 @@ class RoundHud {
   float resultDelay_ = 0;
   float messageLeft_[2]{};
   cocos2d::Label *score_[2], *hand_[2], *message_[2];
+  // 这些操作由游戏场景提供，界面只负责触发
   std::function<void()> toggle_, restart_, leave_;
   std::string bestKey_;
   std::vector<Ticket> tickets_;
@@ -86,5 +90,5 @@ class RoundHud {
   long long lastScore_ = 0;
 };
 
-}  // namespace screen
-}  // namespace kitchen
+}
+}

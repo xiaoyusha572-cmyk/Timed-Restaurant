@@ -1,28 +1,3 @@
-#/****************************************************************************
-# Copyright (c) 2013-2014 cocos2d-x.org
-# Copyright (c) 2015-2017 Chukong Technologies Inc.
-#
-# http://www.cocos2d-x.org
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy
-# of this software and associated documentation files (the "Software"), to deal
-# in the Software without restriction, including without limitation the rights
-# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-# copies of the Software, and to permit persons to whom the Software is
-# furnished to do so, subject to the following conditions:
-
-# The above copyright notice and this permission notice shall be included in
-# all copies or substantial portions of the Software.
-
-# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-# THE SOFTWARE.
-# ****************************************************************************/
-
 cmake_minimum_required(VERSION 3.6)
 
 set(APP_NAME KitchenGame)
@@ -35,7 +10,7 @@ if(XCODE)
     endif()
 endif()
 
-if(NOT DEFINED BUILD_ENGINE_DONE) # to test HelloCpp into root project
+if(NOT DEFINED BUILD_ENGINE_DONE)
     set(COCOS2DX_ROOT_PATH "" CACHE PATH "Path to Cocos2d-x 4.0")
     set(CMAKE_MODULE_PATH ${COCOS2DX_ROOT_PATH}/cmake/Modules/)
 
@@ -43,7 +18,7 @@ if(NOT DEFINED BUILD_ENGINE_DONE) # to test HelloCpp into root project
     add_subdirectory(${COCOS2DX_ROOT_PATH}/cocos ${ENGINE_BINARY_PATH}/cocos/core)
 endif()
 
-# record sources, headers, resources...
+# 游戏用到的源码和资源目录
 set(GAME_SOURCE)
 set(GAME_HEADER)
 
@@ -54,7 +29,7 @@ if(APPLE OR WINDOWS)
     cocos_mark_multi_resources(common_res_files RES_TO "Resources" FOLDERS ${GAME_RES_FOLDER})
 endif()
 
-# add cross-platforms source files and header files 
+# 各个平台共用的源文件和头文件
 list(APPEND GAME_SOURCE
      Classes/AppDelegate.cpp
      Classes/FoodStation/station_feedback.cpp
@@ -83,7 +58,7 @@ list(APPEND GAME_HEADER
      )
 
 if(ANDROID)
-    # change APP_NAME to the share library name for Android, it's value depend on AndroidManifest.xml
+    # Android 的库名要和清单文件里的配置一致
     set(APP_NAME MyGame)
     list(APPEND GAME_SOURCE
          proj.android/app/jni/hellocpp/main.cpp
@@ -135,7 +110,7 @@ elseif(APPLE)
     list(APPEND GAME_SOURCE ${common_res_files})
 endif()
 
-# mark app complie info and libs info
+# 编译选项和需要链接的库
 set(all_code_files
     ${GAME_HEADER}
     ${GAME_SOURCE}
@@ -166,7 +141,7 @@ target_include_directories(${APP_NAME}
         PRIVATE ${COCOS2DX_ROOT_PATH}/cocos/audio/include/
 )
 
-# mark app resources
+# 把资源复制到游戏的运行目录
 setup_cocos_app_config(${APP_NAME})
 if(APPLE)
     set_target_properties(${APP_NAME} PROPERTIES RESOURCE "${APP_UI_RES}")
@@ -178,7 +153,7 @@ if(APPLE)
         set_xcode_property(${APP_NAME} ASSETCATALOG_COMPILER_APPICON_NAME "AppIcon")
     endif()
 
-    # For code-signing, set the DEVELOPMENT_TEAM:
+    # 在 Xcode 中签名时填写开发团队编号
     #set_xcode_property(${APP_NAME} DEVELOPMENT_TEAM "GRLXXXX2K9")
 elseif(WINDOWS)
     cocos_copy_target_dll(${APP_NAME})
@@ -192,7 +167,7 @@ endif()
 option(TIMED_RESTAURANT_BUILD_FOOD_TESTS "Build food station and order contract tests" OFF)
 if(TIMED_RESTAURANT_BUILD_FOOD_TESTS)
     enable_testing()
-    foreach(contract food_station_contract order_flow_contract kitchen_route_test)
+    foreach(contract station_test order_test route_test)
         add_executable(${contract}
             tests/${contract}.cpp
             Classes/FoodStation/food_station.cpp
@@ -200,7 +175,7 @@ if(TIMED_RESTAURANT_BUILD_FOOD_TESTS)
         )
         target_include_directories(${contract} PRIVATE Classes)
         target_compile_features(${contract} PRIVATE cxx_std_11)
-        if(contract STREQUAL "kitchen_route_test")
+        if(contract STREQUAL "route_test")
             target_sources(${contract} PRIVATE Classes/Player/station_actions.cpp)
             target_compile_features(${contract} PRIVATE cxx_std_14)
         endif()
@@ -210,3 +185,5 @@ if(TIMED_RESTAURANT_BUILD_FOOD_TESTS)
         add_test(NAME ${contract} COMMAND ${contract})
     endforeach()
 endif()
+
+# 构建模板的版权和许可见 licenses/LICENSE_cocos2d-x-template.txt

@@ -6,11 +6,12 @@
 namespace kitchen {
 namespace screen {
 
-// 三条短音通道分别给订单、交付和奖励，连单时不打断出餐声。
+// 不同提示音分开播放，连单奖励就不会打断出餐声
 class OrderSounds {
  public:
   enum Channel { Order, Service, Reward };
 
+  // 静音或找不到音效文件时直接跳过
   void Play(const std::string& name, int volume, Channel channel) {
     if (volume <= 0) return;
     const auto path = "OrderCues/" + name + ".wav";
@@ -26,5 +27,5 @@ class OrderSounds {
  private:
   std::array<WavEffect, 3> voices_;
 };
-}  // namespace screen
-}  // namespace kitchen
+}
+}

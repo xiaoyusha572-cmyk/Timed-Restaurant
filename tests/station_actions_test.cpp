@@ -2,10 +2,11 @@
 
 #include <cassert>
 
+// 按玩家实际使用工位的顺序检查手里的物品
 int main() {
   using namespace kitchen;
-  for (const auto& level : ReviewLevels()) {
-    auto map = LoadReviewLayout(level.layout);
+  for (const auto& level : Levels()) {
+    auto map = LoadLayout(level.layout);
     KitchenRound round;
     assert(map && round.Start(KitchenOrders(level)));
     assert(RegisterKitchenStations(round.Stations(), level.layout));
@@ -51,7 +52,7 @@ int main() {
     assert(use(two, '9') == "已装盘");
     assert(ActionHint(stations, 9, 0) == "取盘 · 缺皮蛋 → 切");
     assert(event.station == 9 && event.accepted && event.status == InteractionStatus::Plated);
-    // Leave P2's plate on 9 while P1 prepares a separate plate on 12.
+    // P2 把盘子留在 9 号台，P1 在 12 号台另做一盘
     assert(use(one, '5') == "已取走");
     assert(use(one, '6') == "已放好，再按一次切配");
     assert(use(one, '6') == "好刀工！");
@@ -63,7 +64,7 @@ int main() {
     assert(use(two, '9') == "工位已占用");
     assert(hands.HeldItem(two) == other);
     assert(!event.accepted && event.station == 9);
-    // Try the reverse direction, then return both plates to the original setup.
+    // 反过来交换一次，再把两个盘子放回原位
     assert(use(two, 'P') == "已放回餐盘");
     assert(hands.HeldItem(two) == kEmptyHand);
     assert(use(one, '9') == "已取走");
@@ -91,10 +92,10 @@ int main() {
     assert(round.GetHud().score == 0 && delivery.status == DeliveryStatus::InvalidRecipe);
     assert(event.station == 10 && !event.accepted);
     assert(hands.HeldItem(one) == plate && round.Stations().GetPlate(plate));
-    // P2 先把另一盘放回 B 台，腾出手再拿 A 台的成品。
+    // P2 先放回手里的盘子，腾出手再去取另一盘
     assert(use(two, 'P') == "已放回餐盘");
     assert(hands.HeldItem(two) == kEmptyHand);
-    // 岛台的首单到期腾出空位后，补入凉菜。
+    // 等岛台的首单到期，空出的位置补上凉菜
     if (std::string(level.id) == "island") round.Advance(65);
     assert(use(one, '9') == "已放回餐盘");
     assert(use(one, '5') == "已取走");
@@ -159,7 +160,7 @@ int main() {
     assert(afterBin.score == 0 && afterBin.playerPoints == PlayerPoints{} &&
            afterBin.bonusTotal == 0 && afterBin.streak == 0);
 
-    // P1 暂放生排骨，P2 全程加工并出餐，暂放不分走 P2 的分。
+    // P1 只暂放生排骨，后续的加工分应记给 P2
     assert(use(one, '1') == "已取走");
     assert(use(one, 'P') == "已暂放生料，空手可取");
     assert(use(two, 'P') == "已取走");
@@ -172,7 +173,7 @@ int main() {
     assert((round.GetHud().playerPoints == PlayerPoints{{0, 20}}));
     assert(round.GetHud().score == 20 && round.GetHud().streak == 0);
 
-    // 两张图都用实际工位逐菜走一遍。换人出餐只转移最后的 2 分。
+    // 两张图各试五道菜，换人出餐时只转移最后的 2 分
     for (const auto& recipe : Recipes()) {
       for (Player cook : {one, two}) {
         hands.Reset();

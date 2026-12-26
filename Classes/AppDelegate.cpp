@@ -1,27 +1,4 @@
-/****************************************************************************
- Copyright (c) 2017-2018 Xiamen Yaji Software Co., Ltd.
- 
- http://www.cocos2d-x.org
- 
- Permission is hereby granted, free of charge, to any person obtaining a copy
- of this software and associated documentation files (the "Software"), to deal
- in the Software without restriction, including without limitation the rights
- to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- copies of the Software, and to permit persons to whom the Software is
- furnished to do so, subject to the following conditions:
- 
- The above copyright notice and this permission notice shall be included in
- all copies or substantial portions of the Software.
- 
- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
- THE SOFTWARE.
- ****************************************************************************/
-
+// 游戏窗口和启动场景
 #include "AppDelegate.h"
 #include "background_music.h"
 #include "HelloWorldScene.h"
@@ -55,7 +32,7 @@ struct WindowPlacement {
     bool maximized = false;
 };
 
-// 给标题栏和任务栏留出空间，游戏内容始终按原来的 4:3 显示。
+// 按比例缩放窗口，给任务栏和标题栏留出位置
 void FitKitchenWindow(GLViewImpl* view, const Size& design) {
     auto* monitor = glfwGetPrimaryMonitor();
     if (!monitor) return;
@@ -69,7 +46,7 @@ void FitKitchenWindow(GLViewImpl* view, const Size& design) {
     float scale = 0.94f * (std::min)(usableWidth / design.width,
                                           usableHeight / design.height);
 #if CC_TARGET_PLATFORM == CC_PLATFORM_MAC
-    // Avoid a second resize before the macOS view has its design resolution.
+    // Mac 上先不放大窗口，避免引擎设置分辨率前又调整一次
     scale = (std::min)(1.0f, scale);
 #endif
     const int width = static_cast<int>(design.width * scale);
@@ -83,7 +60,7 @@ void FitKitchenWindow(GLViewImpl* view, const Size& design) {
                      y + top + (usableHeight - height) / 2);
 }
 
-// 切换场景后 F11 也能用。退出全屏时恢复原来的大小、位置和最大化状态。
+// 切换场景后仍然可以按 F11 切换全屏
 void BindFullscreen(GLViewImpl* view) {
     auto* keys = EventListenerKeyboard::create();
 
@@ -94,17 +71,18 @@ void BindFullscreen(GLViewImpl* view) {
     };
 #if CC_TARGET_PLATFORM == CC_PLATFORM_MAC
     events->addCustomEventListener(Director::EVENT_RESET, [](EventCustom*) {
-        kitchen::FinishKitchenFrames();
+        kitchen::WaitForFrames();
     });
     events->addCustomEventListener(kitchen::kToggleFullscreen, [](EventCustom*) {
-        kitchen::ToggleKitchenFullscreen();
+        kitchen::ToggleFullscreen();
     });
 #else
     WindowPlacement saved;
     events->addCustomEventListener(kitchen::kToggleFullscreen,
                                    [view, saved](EventCustom*) mutable {
         auto* window = view->getWindow();
-        // 切换时系统会连续报告几个临时尺寸，只让引擎处理最后一次。
+        // 切换时窗口大小会变好几次
+        // 等大小稳定后再通知引擎
         auto resize = glfwSetWindowSizeCallback(window, nullptr);
         auto framebuffer = glfwSetFramebufferSizeCallback(window, nullptr);
         if (!view->isFullscreen()) {
@@ -113,6 +91,7 @@ void BindFullscreen(GLViewImpl* view) {
             glfwGetWindowPos(window, &saved.x, &saved.y);
             glfwGetWindowSize(window, &saved.width, &saved.height);
             view->setFullscreen();
+        // 退出全屏时恢复原来的窗口位置和大小
         } else {
             view->setWindowed(saved.width, saved.height);
             glfwSetWindowPos(window, saved.x, saved.y);
@@ -127,13 +106,14 @@ void BindFullscreen(GLViewImpl* view) {
 #endif
     events->addEventListenerWithFixedPriority(keys, -1);
 }
-}  // namespace
+}
 #endif
 
 AppDelegate::AppDelegate()
 {
 }
 
+// 退出游戏时先停掉配乐，再释放音频资源
 AppDelegate::~AppDelegate() 
 {
     kitchen::StopBackgroundMusic();
@@ -142,30 +122,27 @@ AppDelegate::~AppDelegate()
 #endif
 }
 
-// if you want a different context, modify the value of glContextAttrs
-// it will affect all platforms
+// 设置绘图窗口需要的颜色和深度精度
 void AppDelegate::initGLContextAttrs()
 {
-    // set OpenGL context attributes: red,green,blue,alpha,depth,stencil,multisamplesCount
     GLContextAttrs glContextAttrs = {8, 8, 8, 8, 24, 8, 0};
 
     GLView::setGLContextAttrs(glContextAttrs);
 }
 
-// if you want to use the package manager to install more packages,  
-// don't modify or remove this function
+// 引擎预留的扩展包入口
 static int register_all_packages()
 {
-    return 0; //flag for packages manager
+    return 0;
 }
 
+// 默认打开选关页，调试时可以直接进入指定关卡
 bool AppDelegate::applicationDidFinishLaunching() {
     const bool review_motion = std::getenv("KITCHEN_MOTION_REVIEW") != nullptr;
     const bool review_input = std::getenv("KITCHEN_INPUT_PROBE") != nullptr;
     const bool show_kitchen = review_motion || !review_input;
     const Size resolution = show_kitchen ? Size(960, 720) : designResolutionSize;
 
-    // initialize director
     auto director = Director::getInstance();
     auto glview = director->getOpenGLView();
     if(!glview) {
@@ -185,27 +162,24 @@ bool AppDelegate::applicationDidFinishLaunching() {
         director->setOpenGLView(glview);
     }
 
-    // turn on display FPS
+    // 只在按键测试时显示帧率
     director->setDisplayStats(!show_kitchen);
 
-    // set FPS. the default value is 1.0/60 if you don't call this
     director->setAnimationInterval(1.0f / 60);
 
-    // Set the design resolution
+    // 窗口缩放后仍然显示完整的游戏画面
     glview->setDesignResolutionSize(resolution.width, resolution.height,
                                     ResolutionPolicy::SHOW_ALL);
     auto frameSize = glview->getFrameSize();
-    // if the frame's height is larger than the height of medium size.
+    // 按窗口高度选择合适的图片缩放比例
     if (frameSize.height > mediumResolutionSize.height)
     {        
         director->setContentScaleFactor(MIN(largeResolutionSize.height/resolution.height, largeResolutionSize.width/resolution.width));
     }
-    // if the frame's height is larger than the height of small size.
     else if (frameSize.height > smallResolutionSize.height)
     {        
         director->setContentScaleFactor(MIN(mediumResolutionSize.height/resolution.height, mediumResolutionSize.width/resolution.width));
     }
-    // if the frame's height is smaller than the height of medium size.
     else
     {        
         director->setContentScaleFactor(MIN(smallResolutionSize.height/resolution.height, smallResolutionSize.width/resolution.width));
@@ -214,21 +188,22 @@ bool AppDelegate::applicationDidFinishLaunching() {
     register_all_packages();
 
     Scene* scene = nullptr;
+    // 单独测试按键时，用早期的炉子场景显示输入结果
     if (!show_kitchen) {
         scene = HelloWorld::createScene();
-        kitchen::AttachInputProbe(scene);
+        kitchen::InitSession(scene);
     } else {
-        // 保留 A 的指定关卡入口，日常启动从关卡目录选择。
+        // 如果指定的关卡不存在，就回到选关页
         const char* requested = std::getenv("KITCHEN_REVIEW_LEVEL");
         if (requested) {
-            for (const auto& level : kitchen::ReviewLevels()) {
+            for (const auto& level : kitchen::Levels()) {
                 if (std::string(requested) == level.id) {
                     scene = kitchen::CreateKitchenScene(level);
                     break;
                 }
             }
         } else if (review_motion) {
-            scene = kitchen::CreateKitchenScene(kitchen::ReviewLevels().front());
+            scene = kitchen::CreateKitchenScene(kitchen::Levels().front());
         }
         if (!scene) scene = kitchen::CreateLevelMenu();
     }
@@ -238,7 +213,7 @@ bool AppDelegate::applicationDidFinishLaunching() {
     return true;
 }
 
-// This function will be called when the app is inactive. Note, when receiving a phone call it is invoked.
+// 切到后台时暂停画面和声音
 void AppDelegate::applicationDidEnterBackground() {
     Director::getInstance()->stopAnimation();
     kitchen::PauseBackgroundMusic(true);
@@ -248,7 +223,7 @@ void AppDelegate::applicationDidEnterBackground() {
 #endif
 }
 
-// this function will be called when the app is active again
+// 回到前台后继续播放
 void AppDelegate::applicationWillEnterForeground() {
     Director::getInstance()->startAnimation();
     kitchen::PauseBackgroundMusic(false);
@@ -257,3 +232,5 @@ void AppDelegate::applicationWillEnterForeground() {
     AudioEngine::resumeAll();
 #endif
 }
+
+// 模板版权和许可见 licenses/LICENSE_cocos2d-x-template.txt

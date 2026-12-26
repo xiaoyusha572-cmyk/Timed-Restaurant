@@ -19,7 +19,8 @@ void Check(bool condition, const char* message) {
   std::exit(1);
 }
 
-void CheckScheduledOrders() {
+// 到了发单时间却没有空位时，等空出位置再发单
+void Check_Schedule() {
   OrderFlow flow;
   Check(flow.Start({20, 30, {{"honey-ribs", 1}},
                     {{2, {"century-cucumber", 2}}, {4, {"garlic-eggplant", 5}}}}),
@@ -37,7 +38,8 @@ void CheckScheduledOrders() {
         "Restart replays the schedule");
 }
 
-void CheckOrderAlerts() {
+// 同一个订单的临期提醒只响一次
+void Check_Alerts() {
   OrderFlow flow;
   OrderAlerts alerts;
   auto sound = [&]() {
@@ -75,7 +77,8 @@ void CheckOrderAlerts() {
   Check(flow.Restart() && sound() == "new", "Restart clears all previous cues");
 }
 
-void CheckDeliveryBoundary() {
+// 分别在截止前一刻和恰好到点时交单，再试一次超时交单
+void Check_Deadline() {
   Plate ribs{{Ingredient::Ribs, IngredientState::Prepared, {Step::Heat}}};
   ribs.front().contributions.processing.push_back({Step::Heat, 0});
   ribs.front().contributions.platedBy = 0;
@@ -106,7 +109,8 @@ void CheckDeliveryBoundary() {
         "Delivery replaces previous expiry");
 }
 
-void CheckTicketFeedback() {
+// 订单卡换成新单时，顶栏也要撤下旧提示
+void Check_TicketSync() {
   for (unsigned i = 1; i <= 4; ++i) {
     const std::string line = ServingLine(i, "honey-ribs");
     Check(!line.empty() && line == ServingLine(i+4, "honey-ribs"), "Four serving lines repeat");
@@ -144,6 +148,7 @@ void CheckTicketFeedback() {
   Check(view.notices.empty(), "Active tickets displace both badge and headline");
 }
 
+// 检查连单奖励和中断后重新计数的情况
 void CheckStreaks() {
   OrderFlow flow;
   Plate meat{{Ingredient::Ribs, IngredientState::Prepared, {Step::Heat}}};
@@ -189,7 +194,7 @@ struct KitchenTest {
   PlayerHands hands;
   std::unique_ptr<KitchenMap> map;
 
-  // 从关卡里找实际可站的相邻格，换图后不依赖上一张图的坐标。
+  // 从当前地图找一个能站的相邻格，换关后位置可能不同
   template <class Handler>
   InteractionOutcome Interact(Player player, int station, Handler handler) {
     for (int y = 0; y < map->Height(); ++y) {
@@ -239,8 +244,9 @@ struct KitchenTest {
   }
 };
 
+// 连续出餐或超时后，营业中仍要有三张可做的订单
 void CheckRefill() {
-  for (auto level : ReviewLevels()) {
+  for (auto level : Levels()) {
     const auto base = KitchenOrders(level);
     for (bool solo : {false, true}) {
       level.solo = solo;
@@ -283,12 +289,13 @@ void CheckRefill() {
   }
 }
 
+// 检查交单结果和对局结束后的分数
 void CheckOrders() {
   Check(RoundStars(74) == 0 && RoundStars(75) == 1 && RoundStars(104) == 1 &&
         RoundStars(105) == 2 && RoundStars(129) == 2 && RoundStars(130) == 3,
         "Star thresholds include the exact boundary");
   OrderFlow flow;
-  for (auto level : ReviewLevels()) {
+  for (auto level : Levels()) {
     auto config = KitchenOrders(level);
     Check(config.timeLimit == 150 && config.targetScore == 75, "Round settings");
     Check(flow.Start(config), "Start official level");
@@ -327,6 +334,7 @@ void CheckOrders() {
         "Deferred order starts at vacancy, late double steam skipped");
 }
 
+// 按食材的种类和加工顺序核对整盘菜
 void CheckRecipes() {
   Check(!InspectPlate({}).recipe &&
         !InspectPlate({{Ingredient::Eggplant, IngredientState::Prepared, {Step::Steam}}}).recipe &&
@@ -401,7 +409,7 @@ void CheckRecipes() {
       const auto solo = flow.SubmitPlate(plate, take, cook);
       Check(solo.playerPoints[cook] == recipe.points && solo.playerPoints[1 - cook] == 0,
             "Supply alone earns nothing");
-      // 五道菜都交换一次分工，负责加工的人只拿加工分。
+      // 五道菜都换一次分工，检查加工分有没有记到实际动手的人名下
       Check(flow.Restart(), "Restart before exchanging roles");
       for (auto& item : plate) item.contributions.platedBy = 1 - cook;
       const auto relay = flow.SubmitPlate(plate, take, 1 - cook);
@@ -417,14 +425,14 @@ void CheckRecipes() {
   }
 }
 
-// 两人分别加工、装盘，交换持盘人再交付。第二、三单只增加团队奖励。
+// 两人换手交单，额外的连单分只计入团队
 void CheckRelay(const ReviewLevel& level) {
   for (bool reverse : {false, true}) {
     KitchenTest test;
-    test.map = LoadReviewLevel(level.id);
+    test.map = LoadLevel(level.id);
     auto& round = test.round;
     auto& stations = round.Stations();
-    Check(test.map && stations.AddMenuSupplyStation(1) && stations.AddMenuSupplyStation(2) &&
+    Check(test.map && stations.AddMenuSupply(1) && stations.AddMenuSupply(2) &&
           stations.AddStation(4, StationKind::Steamer) &&
           stations.AddStation(6, StationKind::CuttingBoard) &&
           stations.AddStation(9, StationKind::Plating) &&
@@ -475,8 +483,8 @@ void CheckRelay(const ReviewLevel& level) {
 }
 
 void CheckSteamer(const ReviewLevel& level) {
-  // 两张原图开局都有蒸锅和垃圾桶，不需要先在编辑器里放置。
-  ReviewLevelEditor editor(level);
+  // 两张原图开局就有蒸锅和垃圾桶
+  LevelEditor editor(level);
   const Cell bin = FindMarker(level.layout, '8');
   const Cell steamer = FindMarker(level.layout, '4');
   Check(bin.x >= 0 && steamer.x >= 0 && !editor.ToggleSteamer(bin) &&
@@ -489,7 +497,7 @@ void CheckSteamer(const ReviewLevel& level) {
   auto& round = test.round;
   auto& stations = round.Stations();
   Check(test.map && stations.AddStation(1, StationKind::Supply, Ingredient::Ribs) &&
-        stations.AddMenuSupplyStation(3) &&
+        stations.AddMenuSupply(3) &&
         stations.AddStation(6, StationKind::CuttingBoard) &&
         stations.AddStation(4, StationKind::Steamer) && stations.AddStation(8, StationKind::WasteBin) &&
         stations.AddStation(9, StationKind::Plating) && stations.AddStation(7, StationKind::Stove) &&
@@ -516,7 +524,7 @@ void CheckSteamer(const ReviewLevel& level) {
   Check(test.Serve(p2).playerPoints == PlayerPoints{{19, 6}} && !stations.GetPlate(plate) &&
         test.Serve(p2).status == DeliveryStatus::PlateUnavailable && round.GetHud().score == 25,
         "P2 serves P1's pumpkin once after four effective seconds");
-  // 第 9 秒放肉，第 12 秒炉子要换位置，等挡路的玩家走开再取。
+  // 第 9 秒放肉，第 12 秒先挡住烤炉，等人走开后再取
   auto rows = level.layout;
   const Cell target = FindMarker(rows, 'T');
   const PlayerPosition blocked{(target.x + 0.5f) * kTileSize, (target.y + 0.5f) * kTileSize};
@@ -544,14 +552,15 @@ void CheckSteamer(const ReviewLevel& level) {
         "Discard food and reset steamer, relocation timer and score");
 }
 
+// 从地图创建一局游戏，按实际操作核对计时和得分
 void CheckKitchenRound(const ReviewLevel& level, ScoringMode mode) {
   KitchenTest test;
-  test.map = LoadReviewLevel(level.id);
+  test.map = LoadLevel(level.id);
   auto& round = test.round;
   auto& stations = round.Stations();
   Check(test.map && stations.AddStation(1, StationKind::Supply, Ingredient::Ribs) &&
             stations.AddStation(2, StationKind::Supply, Ingredient::Eggplant) &&
-            stations.AddMenuSupplyStation(5) && stations.AddMenuSupplyStation(11) &&
+            stations.AddMenuSupply(5) && stations.AddMenuSupply(11) &&
             stations.AddStation(6, StationKind::CuttingBoard) &&
             stations.AddStation(7, StationKind::Stove) && stations.AddStation(9, StationKind::Plating),
         "Create map and food stations");
@@ -584,7 +593,7 @@ void CheckKitchenRound(const ReviewLevel& level, ScoringMode mode) {
   test.Use(p1, 9, InteractionStatus::Plated);
   test.Chop(p2, 5);
   test.PlateAndTake(p2);
-  // P1 交烤肉，P2 接着交沙拉，两个人的连单要算在一起。
+  // P1 交烤肉，P2 紧接着交沙拉，两单也能连起来
   const bool streak = mode == ScoringMode::Streak;
   const auto salad = test.Serve(p2);
   Check(salad.points == 30 && salad.playerPoints == PlayerPoints{{14, 16}} && salad.bonus == (streak ? 5 : 0),
@@ -613,18 +622,18 @@ void CheckKitchenRound(const ReviewLevel& level, ScoringMode mode) {
             stations.ReadStation(7, stove) && stove.item == kNoFoodItem && !stations.GetPlate(rejected),
         "Restart resets C and B");
 }
-}  // namespace
+}
 
 int main() {
-  CheckScheduledOrders();
-  CheckOrderAlerts();
-  CheckDeliveryBoundary();
-  CheckTicketFeedback();
+  Check_Schedule();
+  Check_Alerts();
+  Check_Deadline();
+  Check_TicketSync();
   CheckStreaks();
   CheckRefill();
   CheckOrders();
   CheckRecipes();
-  for (const auto& level : ReviewLevels()) {
+  for (const auto& level : Levels()) {
     CheckRelay(level);
     CheckSteamer(level);
     CheckKitchenRound(level, ScoringMode::Standard);

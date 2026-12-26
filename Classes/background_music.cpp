@@ -18,13 +18,14 @@ struct BackgroundTrack {
 };
 
 BackgroundTrack& Track() {
-  // 菜单与关卡共享一个播放器，切场景时可以沿用当前播放进度。
+  // 菜单和关卡共用一个播放器，换场景时音乐不会从头开始
   static BackgroundTrack track;
   return track;
 }
 
-}  // namespace
+}
 
+// 读取上次保存的音量，范围限制在 0 到 100
 int GameVolume() {
   const auto value = cocos2d::UserDefault::getInstance()->getIntegerForKey(
       kVolumeKey, kDefaultVolume);
@@ -34,12 +35,14 @@ int GameVolume() {
 void SetBackgroundMusicVolume(int percent) {
   const auto master = std::max(0, std::min(100, percent));
   auto* preferences = cocos2d::UserDefault::getInstance();
+  // 音量有变化时才写入设置
   if (master != GameVolume()) {
     preferences->setIntegerForKey(kVolumeKey, master);
     preferences->flush();
   }
   auto& track = Track();
-  // 总音量为零时保留播放进度，恢复声音时从原位置继续。
+  // 第一次有声音时才开始播放
+  // 之后静音只调音量，保留播放进度
   if (!track.started && master && cocos2d::FileUtils::getInstance()->isFileExist(kMusicFile)) {
     track.started = track.player.Play(kMusicFile, kMusicVolume, true);
   }
@@ -58,4 +61,4 @@ void StopBackgroundMusic() {
   track.started = false;
 }
 
-}  // namespace kitchen
+}

@@ -1,5 +1,4 @@
-#ifndef TIMED_RESTAURANT_CLASSES_PLAYER_MOVEMENT_CUES_H_
-#define TIMED_RESTAURANT_CLASSES_PLAYER_MOVEMENT_CUES_H_
+#pragma once
 
 #include <array>
 #include <cmath>
@@ -8,12 +7,12 @@
 
 namespace kitchen {
 
-// Observe resolved movement only. Both chefs share one footstep budget.
+// 按实际移动距离播放脚步声，原地按方向键不会响
 class MovementCues {
  public:
   enum class Sound { None, Step, Bump, Wall };
 
-  // The stove retries every frame until the destination is free.
+  // 移炉受阻时只提醒一次，后续重试不重复播放
   bool EnteredBlockedStove(bool blocked) {
     const bool entered = blocked && !stove_blocked_;
     stove_blocked_ = blocked;
@@ -28,6 +27,7 @@ class MovementCues {
     const float y = after[1].y - after[0].y;
     constexpr float kContact = kChefGapX + 0.01f;
     const float normal_y = std::copysign(ChefCapOffset(y), y);
+    // 两人刚碰到并且还在靠近时才播放碰撞声
     const bool touching = x * x + normal_y * normal_y <= kContact * kContact;
     const bool approaching = (input[0].x - input[1].x) * x +
                              (input[0].y - input[1].y) * normal_y > 0;
@@ -44,7 +44,7 @@ class MovementCues {
       const bool blocked = (input[i].x && dx == 0) || (input[i].y && dy == 0);
       if (blocked && !blocked_[i] && !(touching && approaching)) knock = true;
       blocked_[i] = blocked;
-      // At 80 points/s: first contact after 0.20 s, then every 0.32 s.
+      // 第一步走满 16 个单位后响，之后按步幅播放
       constexpr float kStride = 25.6f;
       remaining_[i] = distance > 0 ? remaining_[i] - distance : 16.f;
       if (remaining_[i] <= 0) {
@@ -52,8 +52,10 @@ class MovementCues {
         step = true;
       }
     }
+    // 同一帧发生碰撞时先播碰撞声
     if (bump) return Sound::Bump;
     if (knock) return Sound::Wall;
+    // 两人共用脚步声的间隔，防止声音挤在一起
     if (!step || cooldown_ > 0) return Sound::None;
     cooldown_ = 0.16f;
     return Sound::Step;
@@ -67,6 +69,4 @@ class MovementCues {
   float cooldown_ = 0;
 };
 
-}  // namespace kitchen
-
-#endif  // TIMED_RESTAURANT_CLASSES_PLAYER_MOVEMENT_CUES_H_
+}

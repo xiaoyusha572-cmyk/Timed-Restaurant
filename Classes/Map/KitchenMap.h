@@ -1,5 +1,5 @@
-#ifndef TIMED_RESTAURANT_CLASSES_MAP_KITCHENMAP_H_
-#define TIMED_RESTAURANT_CLASSES_MAP_KITCHENMAP_H_
+#pragma once
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -15,11 +15,11 @@ inline bool operator==(Cell a, Cell b) { return a.x == b.x && a.y == b.y; }
 enum class Facing { Left, Right, Up, Down };
 enum class MoveResult { Ok, UnknownStation, Outside, Blocked, PlayerPresent };
 
-// Row zero is the bottom row. -1 denotes a wall, 0 floor, positive values
-// stable station IDs.
+// 地图从左下角开始编号
+// 负一代表墙，零代表空地，正数代表工位编号
 class KitchenMap {
  public:
-  // Returns null for invalid dimensions, tile IDs, or player spawns.
+  // 创建地图前先检查行数和列数
   static std::unique_ptr<KitchenMap> Create(int width, int height,
                                             std::vector<int> tiles,
                                             std::array<Cell, 2> spawns) {
@@ -32,10 +32,12 @@ class KitchenMap {
       if (tile < -1) return nullptr;
       if (tile > 0) ids.push_back(tile);
     }
+    // 排序后只要比较相邻两项，就能发现重复的工位编号
     std::sort(ids.begin(), ids.end());
     if (std::adjacent_find(ids.begin(), ids.end()) != ids.end()) return nullptr;
     std::unique_ptr<KitchenMap> map(
         new KitchenMap(width, height, std::move(tiles), spawns));
+    // 两名厨师要站在不同的空地上
     if (!map->Walkable(spawns[0]) || !map->Walkable(spawns[1]) ||
         spawns[0] == spawns[1])
       return nullptr;
@@ -51,6 +53,7 @@ class KitchenMap {
   int StationAt(Cell c) const {
     return Contains(c) ? std::max(0, tiles_[Index(c)]) : 0;
   }
+  // 查找厨师正前方一格的工位
   int StationInFront(Cell c, Facing facing) const {
     if (!Contains(c)) return 0;
     switch (facing) {
@@ -69,12 +72,14 @@ class KitchenMap {
     }
     return StationAt(c);
   }
+  // 移动工位前先确认目标是空地
   MoveResult MoveStation(int id, Cell target,
                          const std::vector<Cell>& player_footprint) {
     auto source = std::find(tiles_.begin(), tiles_.end(), id);
     if (id <= 0 || source == tiles_.end()) return MoveResult::UnknownStation;
     if (!Contains(target)) return MoveResult::Outside;
     if (!Walkable(target)) return MoveResult::Blocked;
+    // 只要有玩家的脚碰到目标格，工位就不能移过去
     if (std::find(player_footprint.begin(), player_footprint.end(), target) !=
         player_footprint.end())
       return MoveResult::PlayerPresent;
@@ -91,6 +96,7 @@ class KitchenMap {
         tiles_(std::move(tiles)),
         spawns_(spawns) {}
 
+  // 把格子坐标换成数组下标
   std::size_t Index(Cell c) const {
     return static_cast<std::size_t>(c.y) * width_ + c.x;
   }
@@ -98,6 +104,4 @@ class KitchenMap {
   std::vector<int> tiles_;
   std::array<Cell, 2> spawns_;
 };
-}  // namespace kitchen
-
-#endif  // TIMED_RESTAURANT_CLASSES_MAP_KITCHENMAP_H_
+}

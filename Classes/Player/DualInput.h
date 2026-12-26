@@ -1,5 +1,5 @@
-#ifndef TIMED_RESTAURANT_CLASSES_PLAYER_DUALINPUT_H_
-#define TIMED_RESTAURANT_CLASSES_PLAYER_DUALINPUT_H_
+#pragma once
+
 #include <algorithm>
 #include <array>
 #include <vector>
@@ -11,17 +11,19 @@ struct Direction {
   int x, y;
 };
 
-// The keyboard adapter translates physical keys before calling Set.
+// 两名玩家各自的按键状态
 class DualInput {
  public:
   void Set(Player player, Action action, bool down) {
     if (paused_) return;
     auto& held = keys_.at(static_cast<unsigned>(player))
                      .at(static_cast<unsigned>(action));
+    // 交互键只在刚按下时生效，按住不放也只操作一次
     if (action == Action::Interact && down && !held)
       requests_.push_back(player);
     held = down;
   }
+  // 同时按住相反方向时，两次移动互相抵消
   Direction Movement(Player player) const {
     const auto& keys = keys_.at(static_cast<unsigned>(player));
     const auto held = [&keys](Action action) {
@@ -30,6 +32,7 @@ class DualInput {
     return {held(Action::Right) - held(Action::Left),
             held(Action::Up) - held(Action::Down)};
   }
+  // 取出待处理的操作，仍按按键的先后顺序执行
   std::vector<Player> TakeRequests() {
     std::vector<Player> result;
     result.swap(requests_);
@@ -46,6 +49,7 @@ class DualInput {
   }
   bool paused() const { return paused_; }
   void SetPaused(bool paused) {
+    // 只有暂停状态改变时才清空按键
     if (paused_ != paused) {
       Clear();
       paused_ = paused;
@@ -57,6 +61,4 @@ class DualInput {
   std::vector<Player> requests_;
   bool paused_ = false;
 };
-}  // namespace kitchen
-
-#endif  // TIMED_RESTAURANT_CLASSES_PLAYER_DUALINPUT_H_
+}

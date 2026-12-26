@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 
+// 检查转身和走动时手里的物品能不能跟上厨师
 int main() {
   using namespace kitchen;
   {
@@ -103,7 +104,7 @@ int main() {
   second.Advance({24, 66}, {24, 78}, {0, 1}, 0.15f);
   assert(second.step() < -0.99f && first.step() > 0.99f);
 
-  // Holding into a wall produces one short impact. Freeze at its peak.
+  // 一直顶着墙只触发一次碰撞，暂停时动作停在原处
   first.Advance(stop, MoveOnMap(*map, stop, {1, 0}, 1), {1, 0}, 0.01f);
   assert(first.step() == 0 && first.touching());
   first.Advance(stop, stop, {1, 0}, 0.04f);

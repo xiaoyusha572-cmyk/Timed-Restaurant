@@ -12,7 +12,7 @@
 
 namespace kitchen {
 
-// 订单和取放共用这个短音播放器，音量只作用在当前声音上。
+// 每个播放器单独控制一段声音
 class WavEffect {
  public:
   WavEffect() = default;
@@ -34,6 +34,7 @@ class WavEffect {
     if (output) waveOutClose(output);
   }
 
+  // 先让系统停止读取，再释放这段音频
   void Stop() {
     if (!output || !(header.dwFlags & WHDR_PREPARED)) return;
     if (header.dwFlags & WHDR_INQUEUE) waveOutReset(output);
@@ -41,7 +42,8 @@ class WavEffect {
   }
 
   bool Play(const std::string& path, int volume, bool loop = false) {
-    // 本包的 WAV 统一使用 44 字节标准头、单声道 16 位 PCM。
+    // 按单声道 WAV 的格式读取声音
+    // 文件头或采样格式不符就跳过
     const auto data = cocos2d::FileUtils::getInstance()->getDataFromFile(path);
     const auto* bytes = data.getBytes();
     const auto length = data.getSize();
@@ -60,7 +62,7 @@ class WavEffect {
       return false;
     }
     Stop();
-    // 系统异步读这段数据，只调当前声音的大小。
+    // 系统播放时还要读这些采样，所以把它们留在播放器里
     samples.resize((length - 44) / 2);
     std::memcpy(samples.data(), bytes + 44, length - 44);
     for (auto& sample : samples) sample = static_cast<short>(sample * volume / 100);
@@ -82,12 +84,13 @@ class WavEffect {
 
   void SetOutputVolume(int percent) {
     if (!output) return;
-    // 传入本播放器的设备句柄，只调这条音轨。
+    // 左右声道使用同一个音量
     const auto channel = static_cast<DWORD>(0xffffu * percent / 100);
     waveOutSetVolume(output, channel | (channel << 16));
   }
 #else
  private:
+  // 其他平台通过引擎返回的编号控制这段声音
   int id = -1;
   float sourceVolume = 1.f;
  public:
@@ -109,4 +112,4 @@ class WavEffect {
   }
 #endif
 };
-}  // namespace kitchen
+}
