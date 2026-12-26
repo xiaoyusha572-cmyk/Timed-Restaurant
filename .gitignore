@@ -93,3 +93,6 @@ CMakeUserPresets.json
 .env.*
 !.env.example
 /build-win32/
+
+# 本地准备的第三方游戏配乐
+/Resources/music/kitchen-loop.wav

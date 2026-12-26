@@ -1,39 +1,34 @@
-# Windows 自动构建
+# Windows 构建及资源检查
 
-本工作流以 PR #2 的 `HANDOFF.txt` 和 `CMakeLists.txt` 为依据。初始验证分支从 B 的 `57c89d5c8c5e872a756219e9910c1004b84f0e8e` 创建，不合并、不修改 B 的分支，也不修改 `main`。CI 变更 PR 暂以 `setup/kitchen-baseline` 为目标，因此只展示 CI 增量；团队审阅、决定 PR #2 的合并顺序后，再安排 CI 的合入。
+[工作流](../.github/workflows/windows-build.yml) 在推送、PR 和手动触发时分别构建 Win32 Debug 与 Release。相同分支或 PR 的新运行会取消此前仍在进行的运行。构建、资源检查、制品上传和解压试玩分别记录。
 
-## 构建环境
+## 工具与命令
 
-| 项目 | 配置 |
-| --- | --- |
-| 系统 | GitHub 标准托管 `windows-2025-vs2026`，不使用付费大型 runner |
-| 编译器 | Visual Studio 18 2026，镜像提供的 MSVC；具体版本保存在构建日志 |
-| 构建工具 | CMake 4.3.1，使用 Python 包固定版本安装 |
-| Python | 3.12 |
-| 架构与目标 | Win32 / KitchenGame / Debug、Release |
-| 引擎 | 官方 `cocos2d-x-4.0`，提交 `e3438ed3fd10a304b7ca2cd3dad9b29fead818d2` |
-| 预编译依赖 | 4.0 的 `external/config.json` 指定 `metal-support-22`，固定提交 `14040dbbcc14c12e5783c43003d9e5890c82de26` |
+使用 windows-2025-vs2026、Visual Studio 18 2026 的 C++ 工具链、Python 3.12、CMake 4.3.1。Cocos2d-x 4.0 和 metal-support-22 均由工作流固定提交。以下 PowerShell 在已包含本轮工具的游戏根目录执行，使用全新 SDK 目录。Mac 的补丁和编译选项不用于 Windows。
 
-保留 HANDOFF 中的 CMP0141、Embedded 调试信息、最低策略版本 3.5 和 `/m:1 /nr:false` 参数。C++ 标准沿用项目与引擎配置，不额外强制升级。镜像会更新，日志中的实际工具集版本应与 B 的本机环境区分。
+```powershell
+$ErrorActionPreference = 'Stop'
+python -m pip install cmake==4.3.1
+git clone https://github.com/cocos2d/cocos2d-x.git .ci/cocos2d-x
+git -C .ci/cocos2d-x checkout --detach e3438ed3fd10a304b7ca2cd3dad9b29fead818d2
+python .github/scripts/prepare-cocos.py .ci/cocos2d-x
+if ($LASTEXITCODE) { throw 'SDK setup failed' }
+$sdk = (Resolve-Path .ci/cocos2d-x).Path
+$py = (Get-Command python).Source
+cmake -S . -B build-win32 -G 'Visual Studio 18 2026' -A Win32 '-DCMAKE_POLICY_VERSION_MINIMUM=3.5' '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW' '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded' "-DPYTHON_COMMAND=$py" "-DCOCOS2DX_ROOT_PATH=$sdk"
+if ($LASTEXITCODE) { throw 'Configure failed' }
+foreach ($config in 'Debug','Release') {
+  cmake --build build-win32 --config $config --target KitchenGame -- /m:1 /nr:false
+  if ($LASTEXITCODE) { throw 'Build failed' }
+  python .github/scripts/check-runtime.py "build-win32/bin/KitchenGame/$config"
+  if ($LASTEXITCODE) { throw 'Resources failed' }
+}
+Start-Process .\build-win32\bin\KitchenGame\Release\KitchenGame.exe -WorkingDirectory (Resolve-Path build-win32/bin/KitchenGame/Release)
+```
 
-官方旧版 `download-deps.py` 使用 Python 2。准备脚本改用 Python 3 标准库获取同一份官方依赖，不运行旧下载器、不安装 Cocos 控制台，也不需要 Python 2。模板 `Resources` 和 `proj.win32/res` 从固定的 4.0 引擎恢复，只补缺失文件，保留团队已提交的资源。依赖保留在临时构建目录，不上传至仓库。
+## 如何判断结果
 
-## 三人协作与验收
-
-1. 工作流所在分支每次 push、PR 创建或更新会自动检查；合入团队主线后，各成员从主线创建功能分支即可共用。工作流支持手动运行，但 GitHub 的手动运行入口需要该工作流先存在于默认分支。
-2. 在 Actions 的 `Windows build` 查看 Debug、Release 两项结果。PR #2 目前没有这份工作流，不能把独立 CI 分支的结果当作 PR #2 已有必需检查。
-3. 两项成功后，从运行页面下载 `KitchenGame-Win32-Debug` 或 `KitchenGame-Win32-Release`。解压整个包，保留 DLL、Resources 和 licenses；不要只取 exe。
-4. 失败时下载对应 `Windows-build-logs-*`，包含配置日志、编译日志、MSBuild 二进制日志和 CMake 诊断。产物保存 7 天。
-5. 云端检查编译、链接及关键资源存在性；不自动启动 GUI，不代表玩法已通过。Windows 成员仍需手测上排 1 上炉、未熟不能装盘、约 3 秒熟后按 2 装盘、约 6 秒烧焦后按 2 清理。
-
-新增 `.cpp` 后应在 `CMakeLists.txt` 登记，新增第三方库需同步更新获取步骤和来源记录。macOS 4.0 构建不在此 Windows 工作流的验收范围内。
-
-## 权限与费用边界
-
-工作流只有 `contents: read`，不使用密钥、不自动合并、不自动发布。重复提交会取消同分支旧任务，单项超时 45 分钟。仓库为私有，Actions 可用额度与账户账单需要仓库拥有者在 GitHub 设置中核对；连接器不能读取账户账单或 Actions 管理设置。不得把未读取到额度误写为“免费无限量”或“额度足够”。
-
-## 验证记录
-
-2026-12-05：核对 PR #2 未合并、main 仍为 `1b6c4ff`；从 B 的已提交工程开始配置。最终 Windows 云端执行结果以本 PR 检查与 Actions 运行链接为准，不能仅凭 YAML 创建成功认定通过。
-
-上游说明：[Windows runner 列表](https://github.com/actions/runner-images#available-images)、[VS 2026 镜像软件](https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-VS2026-Readme.md)、[4.0 依赖配置](https://github.com/cocos2d/cocos2d-x/blob/cocos2d-x-4.0/external/config.json)。
+- 检查器要求非空 EXE、至少一个非空 DLL，并逐字节比较关键资源和源文件。两图、角色、岛台、工位和许可为共用项。A 试做场景检查 OGG，带订单场景检查四张食材图集、关键 WAV 和仓库中其余 WAV。DLL 是否齐全仍需在另一台电脑解压运行验证。
+- 带背景音乐模块的版本必须保留 music/NOTICE.txt。音轨不随 Git 分发。完整包需按联调版 docs/BGM.md 在本机导入后重新构建，再执行 `python .github/scripts/check-runtime.py build-win32/bin/KitchenGame/Release --require-music`。保留授权说明、项目及引擎许可、启动说明和提交号。
+- 默认不上传游戏包或额外诊断压缩包，可在 Actions 查看各步骤日志。需要临时检查包时，在 Windows build 的 Run workflow 选择目标分支，勾选 upload_release。只上传 Release，名称含完整 SHA，保留 3 天。下载后核对 SHA，完整解压再启动。
+- 上传失败时分别检查编译和资源步骤。新策略不删除任何已有制品，也不保证额度立即恢复。若代码通过但上传受限，按同一 SHA 在本地构建并复核。正式包由 C 统一交付。

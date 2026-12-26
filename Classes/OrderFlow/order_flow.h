@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -41,32 +43,62 @@ using OrderId = std::size_t;
 struct IngredientRequirement {
     Ingredient ingredient;
     std::vector<Step> steps;
+    std::vector<int> stepPoints;
 };
+
+constexpr int kPlatingPoints = 4;
+constexpr int kServingPoints = 2;
+// 150 秒正式关卡按实测的三、四、五单得分分档。
+constexpr int kStarScores[] = {75, 105, 130};
+inline int RoundStars(int score) {
+    return score >= kStarScores[2] ? 3 : score >= kStarScores[1] ? 2 : score >= kStarScores[0] ? 1 : 0;
+}
+
+using PlayerPoints = std::array<int, 2>;
 
 struct Recipe {
     std::string id;
     std::string name;
     std::vector<IngredientRequirement> ingredients;
     int points;
+    double minimumSeconds;
 };
 
 const std::vector<Recipe>& Recipes();
+const Recipe* FindRecipe(const std::string& id);
+const Recipe* RecognizeRecipe(const Plate& plate);
+// 只用来提示怎么补齐餐盘，能不能交单仍由 SubmitPlate 判断。
+struct PlateGuide {
+    const Recipe* recipe;
+    const IngredientRequirement* missing;
+};
+PlateGuide InspectPlate(const Plate& plate);
 const char* IngredientName(Ingredient ingredient);
 const char* StepName(Step step);
+std::string CookingSteps(const IngredientRequirement& part);
+const char* PlatingHint(const Recipe& recipe);
 
 struct OrderSeed {
     std::string recipeId;
     double timeLimit; // 从订单出现开始算，单位是秒。
 };
 
+struct ScheduledOrder {
+    double opensAtSeconds; // 从开局到这张订单出现的秒数。
+    OrderSeed order;
+};
+
 struct RoundConfig {
     double timeLimit; // 整局时长，单位是秒。
     int targetScore;
     std::vector<OrderSeed> orders;
+    std::vector<ScheduledOrder> scheduledOrders; // 按出现时间排列，同一时刻按配置顺序出现。
+    std::vector<OrderSeed> refillOrders; // 正式地图按菜谱轮换补单，自定义定时关卡留空。
 };
 
 enum class OrderStatus { Active, Served, Expired, Closed };
 enum class RoundStatus { Ready, Running, Paused, Finished };
+enum class ScoringMode { Standard, Streak };
 enum class DeliveryStatus {
     None,
     Served,
@@ -74,20 +106,26 @@ enum class DeliveryStatus {
     Burned,
     InvalidRecipe,
     OrderExpired,
-    NoActiveOrder
+    NoActiveOrder,
+    PlateUnavailable
 };
 
 struct DeliveryResult {
     DeliveryStatus status;
     OrderId orderId; // 交付失败时为 0。
-    int points;
+    int points; // 菜谱的基础分，连单奖励另外显示。
+    int bonus;
+    PlayerPoints playerPoints;
 };
 
+constexpr std::size_t kMaxOrders = 4;
+constexpr std::size_t kCounterSlots = 3;
 struct HudOrder {
     OrderId id;
     Recipe recipe;
     double remainingSeconds;
     OrderStatus status;
+    double timeLimit;
 };
 
 struct HudSnapshot {
@@ -98,13 +136,18 @@ struct HudSnapshot {
     bool targetReached;
     std::vector<HudOrder> orders;
     DeliveryResult lastDelivery;
+    unsigned streak;
+    unsigned bestStreak;
+    double streakSeconds;
+    int bonusTotal;
+    PlayerPoints playerPoints;
 };
 
 // 游戏场景在主线程使用它，一局共用一个 OrderFlow。
 class OrderFlow {
 public:
     // 开局设置有误时，保留当前这一局。
-    bool Start(const RoundConfig& config);
+    bool Start(const RoundConfig& config, ScoringMode mode = ScoringMode::Standard);
     bool Pause();
     bool Resume();
     bool Restart();
@@ -115,28 +158,46 @@ public:
     // 返回本局内唯一的订单号，添加失败时返回 0。
     OrderId AddOrder(const OrderSeed& seed);
 
-    // 工位收到 Served 后，才把交出去的餐盘收走。
+    // 单元测试和控制台演示使用，默认由 P1 交付。
     DeliveryResult SubmitPlate(const Plate& plate);
+    // 找到有效订单后执行回调。回调只操作餐盘，返回成功才结算订单和分数。
+    DeliveryResult SubmitPlate(const Plate& plate, const std::function<bool()>& consume,
+                               unsigned server = 0);
 
+    RoundStatus Status() const { return status_; }
     HudSnapshot GetHud() const;
 
 private:
     struct Order {
         OrderId id;
         const Recipe* recipe;
-        double remainingSeconds;
+        double expiresAt;
         OrderStatus status;
+        double timeLimit;
+        double servedAt = 0;
     };
 
+    void OpenDueOrders();
+    std::size_t ActiveCount() const;
+    void ClearStreak();
     DeliveryResult RecordDelivery(DeliveryStatus status, OrderId id = 0,
-                                  int points = 0);
+                                  int points = 0, int bonus = 0);
 
     RoundConfig config_{};
     RoundStatus status_ = RoundStatus::Ready;
-    double remainingSeconds_ = 0.0;
+    double elapsedSeconds_ = 0.0;
+    double clockError_ = 0.0;
+    std::size_t nextScheduledOrder_ = 0;
+    std::size_t nextRefill_ = 0;
     long long score_ = 0;
     std::vector<Order> orders_;
-    DeliveryResult lastDelivery_{DeliveryStatus::None, 0, 0};
+    DeliveryResult lastDelivery_{DeliveryStatus::None, 0, 0, 0};
+    ScoringMode scoringMode_ = ScoringMode::Standard;
+    unsigned streak_ = 0;
+    unsigned bestStreak_ = 0;
+    double streakSeconds_ = 0;
+    int bonusTotal_ = 0;
+    PlayerPoints playerPoints_{};
 };
 
 } // namespace kitchen

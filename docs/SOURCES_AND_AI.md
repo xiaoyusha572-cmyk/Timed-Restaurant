@@ -1,5 +1,7 @@
 # 来源、许可与 AI 辅助记录
 
+A 后续的角色、地图和交互修改见 [A 模块开发与复核记录](A_PLAYER_MAP_LOG.md)。
+
 ## 课程与玩法参考
 
 - 课程要求：《2026 年程序设计范式期末项目说明》，选题二“限时餐厅（参考《胡闹厨房》）”。课程文件由组员按课程渠道取得。
@@ -33,3 +35,7 @@
 - 预编译依赖：官方 `metal-support-22`，`14040dbbcc14c12e5783c43003d9e5890c82de26`，依据 4.0 的 external/config.json 获取；保留各组件许可，不能一概按引擎 MIT 处理。
 - GitHub 官方 actions/checkout、setup-python、upload-artifact 均固定到已核对的提交。
 - Codex 辅助：`.github/workflows/windows-build.yml`、`.github/scripts/prepare-cocos.py`、`docs/WINDOWS_CI.md` 及环境记录更新；核对 HANDOFF 与上游依赖、执行 Windows 云端构建。最终结果以 Actions 记录为准。相关对话为本次“检查 PR #2 并配置 Windows GitHub Actions”，由负责成员保存导出，期末按课程要求提交。
+
+
+
+

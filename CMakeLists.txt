@@ -57,12 +57,28 @@ endif()
 # add cross-platforms source files and header files 
 list(APPEND GAME_SOURCE
      Classes/AppDelegate.cpp
+     Classes/FoodStation/station_feedback.cpp
+     Classes/Map/layout_view.cpp
+     Classes/Player/InputProbe.cpp
+     Classes/Player/kitchen_view.cpp
+     Classes/Player/station_actions.cpp
+     Classes/OrderFlow/round_hud.cpp
+     Classes/OrderFlow/level_scenes.cpp
+     Classes/OrderFlow/level_editor_scene.cpp
      Classes/HelloWorldScene.cpp
      Classes/OrderFlow/order_flow.cpp
      )
 list(APPEND GAME_HEADER
      Classes/AppDelegate.h
+     Classes/FoodStation/station_feedback.h
+     Classes/Map/layout_view.h
+     Classes/Player/player_controls.h
+     Classes/Player/kitchen_view.h
+     Classes/Player/station_actions.h
      Classes/HelloWorldScene.h
+     Classes/OrderFlow/kitchen_round.h
+     Classes/OrderFlow/round_hud.h
+     Classes/OrderFlow/level_scenes.h
      Classes/OrderFlow/order_flow.h
      )
 
@@ -111,6 +127,7 @@ elseif(APPLE)
             )
         list(APPEND GAME_SOURCE
              proj.ios_mac/mac/main.cpp
+             Classes/Player/mac_game_keys.mm
              proj.ios_mac/mac/Prefix.pch
              ${APP_UI_RES}
              )
@@ -132,10 +149,15 @@ else()
 endif()
 
 target_sources(${APP_NAME} PRIVATE
+    Classes/background_music.cpp
+    Classes/background_music.h
     Classes/FoodStation/food_station.cpp
     Classes/FoodStation/food_station.h
 )
 target_link_libraries(${APP_NAME} cocos2d)
+if(WIN32)
+    target_link_libraries(${APP_NAME} imm32)
+endif()
 if(MSVC)
     target_compile_options(${APP_NAME} PRIVATE /utf-8)
 endif()
@@ -167,18 +189,24 @@ if(LINUX OR WINDOWS)
     cocos_copy_target_res(${APP_NAME} LINK_TO ${APP_RES_DIR} FOLDERS ${GAME_RES_FOLDER})
 endif()
 
-option(TIMED_RESTAURANT_BUILD_FOOD_TESTS "Build food station contract tests" OFF)
+option(TIMED_RESTAURANT_BUILD_FOOD_TESTS "Build food station and order contract tests" OFF)
 if(TIMED_RESTAURANT_BUILD_FOOD_TESTS)
     enable_testing()
-    add_executable(food_station_contract
-        tests/food_station_contract.cpp
-        Classes/FoodStation/food_station.cpp
-        Classes/OrderFlow/order_flow.cpp
-    )
-    target_include_directories(food_station_contract PRIVATE Classes)
-    target_compile_features(food_station_contract PRIVATE cxx_std_11)
-    if(MSVC)
-        target_compile_options(food_station_contract PRIVATE /utf-8)
-    endif()
-    add_test(NAME food_station_contract COMMAND food_station_contract)
+    foreach(contract food_station_contract order_flow_contract kitchen_route_test)
+        add_executable(${contract}
+            tests/${contract}.cpp
+            Classes/FoodStation/food_station.cpp
+            Classes/OrderFlow/order_flow.cpp
+        )
+        target_include_directories(${contract} PRIVATE Classes)
+        target_compile_features(${contract} PRIVATE cxx_std_11)
+        if(contract STREQUAL "kitchen_route_test")
+            target_sources(${contract} PRIVATE Classes/Player/station_actions.cpp)
+            target_compile_features(${contract} PRIVATE cxx_std_14)
+        endif()
+        if(MSVC)
+            target_compile_options(${contract} PRIVATE /utf-8)
+        endif()
+        add_test(NAME ${contract} COMMAND ${contract})
+    endforeach()
 endif()
