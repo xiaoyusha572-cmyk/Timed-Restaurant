@@ -46,8 +46,9 @@ inline bool UpdateStove(FoodStations& food, KitchenMap& map, ReviewLayout& rows,
   feet.insert(feet.end(), other.begin(), other.end());
   if (!food.BeginRelocation(7)) return false;
   const bool moved = map.MoveStation(7, target, feet) == MoveResult::Ok;
+  // 即使玩家挡住目标格，也要把失败结果回传给工位，结束本次移位尝试。
   food.FinishRelocation(7, moved);
-  // 地图允许移动后才交换两个位置的标记
+  // 只交换布局中的位置标记。烤炉编号不变，炉内食物和加工记录仍属于同一工位。
   if (moved) {
     std::swap(rows[kReviewHeight - 1 - source.y][source.x],
               rows[kReviewHeight - 1 - target.y][target.x]);

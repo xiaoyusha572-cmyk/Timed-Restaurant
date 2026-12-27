@@ -350,8 +350,8 @@ void DrawKitchenBg(Node* scene, bool night, bool editor) {
   }
 
   // 橱柜和地面分别缩放，沿柜脚对齐
-  const float floorHeight = kReviewHeight * kPlayTile;
-  const float wallHeight = 552 - kPlayBottom - floorHeight;
+  const float floor_height = kReviewHeight * kPlayTile;
+  const float wall_height = 552 - kPlayBottom - floor_height;
   const float split = night ? .292f : .258f;
   const float start = night ? .079f : .046f;
   const auto band = [frame, night](float from, float to, float y, float height) {
@@ -364,8 +364,8 @@ void DrawKitchenBg(Node* scene, bool night, bool editor) {
     room->setTextureRect(r);
     room->setScaleY(height / r.size.height);
   };
-  band(split, .999f, kPlayBottom, floorHeight);
-  band(start, split, kPlayBottom + floorHeight, wallHeight);
+  band(split, .999f, kPlayBottom, floor_height);
+  band(start, split, kPlayBottom + floor_height, wall_height);
 }
 
 }

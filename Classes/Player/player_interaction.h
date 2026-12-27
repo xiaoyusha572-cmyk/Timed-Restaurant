@@ -24,13 +24,14 @@ struct StationReply {
 
 enum class InteractionOutcome { kNoStation, kRejected, kAccepted };
 
-// 按玩家操作的先后顺序更新手上的物品
+// 每位玩家只保存一个持物编号，零表示空手。食材状态和餐盘内容由工位系统维护。
 class PlayerHands {
  public:
   int HeldItem(Player player) const {
     return held_items_.at(static_cast<std::size_t>(player));
   }
 
+  // 由调用方提供工位处理逻辑，持物模块只根据回复更新物品编号。
   template <typename StationHandler>
   InteractionOutcome Interact(Player player, const KitchenMap& map, Cell cell,
                               Facing facing, StationHandler handle_station) {
@@ -39,7 +40,7 @@ class PlayerHands {
 
     auto& held_item = held_items_.at(static_cast<std::size_t>(player));
     const StationReply reply = handle_station({player, station_id, held_item});
-    // 工位拒绝操作时保留原来的物品
+    // 只有操作成功才能覆盖持物编号，避免被拒绝时误清空手中的物品。
     if (!reply.accepted) return InteractionOutcome::kRejected;
     held_item = reply.held_item_id;
     return InteractionOutcome::kAccepted;

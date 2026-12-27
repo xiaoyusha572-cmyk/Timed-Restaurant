@@ -60,27 +60,27 @@ void ToggleFullscreen() {
   pending = true;
   dispatch_async(dispatch_get_main_queue(), ^{
     static bool expanded = false;
-    static NSRect originalFrame;
-    static NSWindowStyleMask originalStyle;
-    static NSApplicationPresentationOptions originalOptions;
+    static NSRect original_frame;
+    static NSWindowStyleMask original_style;
+    static NSApplicationPresentationOptions original_options;
     GLFWwindow* handle = view->getWindow();
     auto resize = glfwSetWindowSizeCallback(handle, nullptr);
     auto pixels = glfwSetFramebufferSizeCallback(handle, nullptr);
     NSView* content = window.contentView;
     [window disableScreenUpdatesUntilFlush];
     if (!expanded) {
-      originalFrame = window.frame;
-      originalStyle = window.styleMask;
-      originalOptions = NSApp.presentationOptions;
+      original_frame = window.frame;
+      original_style = window.styleMask;
+      original_options = NSApp.presentationOptions;
       const NSRect screen = window.screen.frame;
       NSApp.presentationOptions = NSApplicationPresentationAutoHideDock |
                                   NSApplicationPresentationAutoHideMenuBar;
       window.styleMask = NSWindowStyleMaskBorderless;
       [window setFrame:screen display:NO animate:NO];
     } else {
-      NSApp.presentationOptions = originalOptions;
-      window.styleMask = originalStyle;
-      [window setFrame:originalFrame display:NO animate:NO];
+      NSApp.presentationOptions = original_options;
+      window.styleMask = original_style;
+      [window setFrame:original_frame display:NO animate:NO];
     }
     expanded = !expanded;
     [window makeKeyAndOrderFront:nil];

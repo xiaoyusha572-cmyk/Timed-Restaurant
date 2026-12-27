@@ -27,8 +27,7 @@
 namespace kitchen {
 namespace {
 using Key = cocos2d::EventKeyboard::KeyCode;
-// 每个场景各存一份对局状态
-// 画面按这份状态显示厨师的位置
+// 同一场景的键盘事件和逐帧更新共享这份对局状态。
 struct SessionState {
   PlayerControls controls;
   MovementCues movement_cues;
@@ -135,7 +134,7 @@ void PlayMoveSound(SessionState& session, KitchenAudio& audio, MovementCues::Sou
 void MovePlayers(SessionState& session, const KitchenMap& map, float dt,
                  KitchenAudio& audio, cocos2d::Label* trace,
                  const std::array<cocos2d::Label*, 2>& hints, cocos2d::Label* shortcuts) {
-  // 先记下移动前的位置，算步幅时要用到
+  // Advance 会原地更新位置，先复制旧值，才能用实际位移计算步幅和脚步声。
   const auto players = session.controls.positions();
   const auto directions = session.controls.Advance(map, dt);
   const auto& next = session.controls.positions();
@@ -361,6 +360,7 @@ void InitSession(cocos2d::Scene* scene, bool show_motion,
       station_view->Reset();
       session->cue = StoveCue{};
       *rows = selected.layout;
+      // 多个回调共享同一张地图。重开时恢复对象内容，让所有回调都读到初始炉位。
       *map = *initial_map;
       redraw();
       session->hands.Reset();
@@ -416,6 +416,7 @@ void InitSession(cocos2d::Scene* scene, bool show_motion,
           if (effective_seconds > 0) {
             session->light_time += static_cast<float>(effective_seconds);
             DrawWindowLight(light, night, session->light_time);
+            // 先用当前站位检查能否移炉，再让玩家按更新后的地图移动。
             const bool moved = UpdateStove(session->round.Stations(), *map, *rows,
                                            session->controls.positions());
             if (moved) redraw();

@@ -154,6 +154,7 @@ class LevelEditor {
   char& At(Cell cell) { return layout_[kReviewHeight - 1 - cell.y][cell.x]; }
 
   ReviewLayout layout_;
+  // 预览只更新缓存，不改变地图草稿，因此只有缓存成员需要 mutable。
   mutable Cell preview_source_{-1, -1};
   mutable ReviewLayout preview_layout_{};
   mutable Destinations preview_result_{};

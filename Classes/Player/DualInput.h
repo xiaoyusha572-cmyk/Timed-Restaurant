@@ -11,7 +11,7 @@ struct Direction {
   int x, y;
 };
 
-// 两名玩家各自的按键状态
+// 按键状态按玩家和操作固定存储，交互请求按发生顺序追加。
 class DualInput {
  public:
   void Set(Player player, Action action, bool down) {
@@ -32,7 +32,7 @@ class DualInput {
     return {held(Action::Right) - held(Action::Left),
             held(Action::Up) - held(Action::Down)};
   }
-  // 取出待处理的操作，仍按按键的先后顺序执行
+  // 交换后内部队列为空，下一帧不会重复处理这批请求。
   std::vector<Player> TakeRequests() {
     std::vector<Player> result;
     result.swap(requests_);

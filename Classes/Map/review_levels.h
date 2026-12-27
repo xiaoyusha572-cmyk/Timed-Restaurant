@@ -96,7 +96,7 @@ inline std::unique_ptr<KitchenMap> Analyze(const ReviewLayout& rows,
     const Cell seed{start % kReviewWidth, start / kReviewWidth};
     if (visited[start] || !map->Walkable(seed)) continue;
     std::bitset<kSecondPlatingId + 1> reachable;
-    // 格子入队时就标记，避免重复入队
+    // 入队时标记，每格至多入队一次，因此按地图格数分配的队列不会溢出。
     std::size_t tail = 0;
     frontier[tail++] = seed;
     visited.set(start);
@@ -106,6 +106,7 @@ inline std::unique_ptr<KitchenMap> Analyze(const ReviewLayout& rows,
       for (Cell offset : kOffsets) {
         const Cell next{cell.x + offset.x, cell.y + offset.y};
         if (!map->Contains(next)) continue;
+        // 从相邻空地可面向工位，因此只记录可接近的工位编号，不把工位格加入队列。
         const int station = map->StationAt(next);
         if (station) reachable[station] = true;
         const int index = SpawnIndex(next);

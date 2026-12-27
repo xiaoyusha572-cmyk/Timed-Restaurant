@@ -81,8 +81,8 @@ inline PlayerPosition MoveOnMap(const KitchenMap& map, PlayerPosition from,
   return to;
 }
 
-// 两名厨师之间的最小间距
-// 碰撞范围按身体轮廓计算，不把箭头和透明边缘算进去
+// 两人的相对位置落在竖直胶囊边界时刚好接触，方向箭头不参与碰撞。
+// 端部半径为 kChefGapX，中间直段的半长为 kChefGapY 减去该半径。
 constexpr float kChefGapX = 21.f;
 constexpr float kChefGapY = 39.f;
 constexpr float kStraight = kChefGapY - kChefGapX;
@@ -103,6 +103,7 @@ inline void LimitApproach(float a, float b, float gap, float& next_a,
     LimitApproach(b, a, gap, next_b, next_a);
     return;
   }
+  // 若起始间距已经偏小，只阻止继续靠近，避免强行分开时把玩家推入墙内。
   const float spacing = std::min(b - a, gap);
   if (next_b - next_a >= spacing) return;
   if (next_a <= a) {
@@ -147,6 +148,7 @@ inline std::array<PlayerPosition, 2> MovePair(
     const KitchenMap& map, const std::array<PlayerPosition, 2>& from,
     const std::array<Direction, 2>& directions, float seconds) {
   if (!(seconds > 0) || !std::isfinite(seconds)) return from;
+  // 每人的单步位移上限取 kChefGapX 的四分之一，以便检测交叉移动的中间位置。
   constexpr float kStepSeconds = kChefGapX / (4.f * kWalkSpeed);
   // 按地图大小限制步数，避免卡顿后一次计算太久
   const float limit = 2.f * (map.Width() + map.Height()) * kTileSize / kWalkSpeed;
@@ -166,7 +168,8 @@ inline std::vector<Cell> PlayerFootprint(PlayerPosition position) {
       cells.push_back({x, y});
   return cells;
 }
-// 先看正前方，没找到工位再检查脚边相邻的格子
+// 高亮和交互共用此函数，返回玩家的站位格。
+// 优先检查中心格正前方，跨格时只沿侧向调整站位，保持交互距离不变。
 inline Cell InteractionCell(const KitchenMap& map, PlayerPosition position,
                             Facing facing) {
   const Cell center{static_cast<int>(position.x / kTileSize),

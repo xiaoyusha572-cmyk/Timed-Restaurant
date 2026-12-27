@@ -13,7 +13,7 @@ struct PlayerAim {
   Facing facing;
 };
 
-// 两人都从这一帧开始时的位置出发，避免先更新的人占便宜
+// Set 处理按键和转向，Advance 更新位置，Aim 提供交互所需的站位和朝向。
 class PlayerControls {
  public:
   void Reset(const KitchenMap& map, bool solo = false) {
@@ -51,7 +51,7 @@ class PlayerControls {
   Facing facing(unsigned i) const { return facing_.at(i); }
   const std::array<PlayerPosition, 2>& positions() const { return positions_; }
 
-  // 单人只检查地图碰撞，双人还要检查两人之间的距离
+  // 两人从同一帧的起点计算移动。返回的是输入方向，碰撞后的实际位置见 positions()。
   std::array<Direction, 2> Advance(const KitchenMap& map, float seconds) {
     const std::array<Direction, 2> moves{{Movement(Player::One),
                                           Movement(Player::Two)}};
