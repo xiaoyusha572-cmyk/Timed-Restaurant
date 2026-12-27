@@ -12,7 +12,7 @@
 
 ## 来源与记录
 
-如引入第三方内容或 AI 辅助生成内容，更新 `docs/SOURCES_AND_AI.md`；适用时补充许可和相关对话记录位置。
+引入第三方内容时更新 `docs/SOURCES.md` 或 `docs/ASSET_CREDITS.md`，注明用途与许可。
 
 ## C++ 审查与答辩
 - 本次涉及哪些文件和 Google 风格例外？

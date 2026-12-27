@@ -16,9 +16,9 @@
 - 地图逐格绘制 O(宽×高)，只在进入、编辑、重开和移位等重绘时执行。固定布局通过 const 引用读取，未缓存可能因编辑而失效的字符串指针。ActionHint 只读当前工位、手持物和加工记录，遍历步骤 O(步骤数)，不跨帧保存食材引用，操作结果由 B、C 判定。
 - Classes/AppDelegate.cpp 和 mac_game_keys.mm 在 macOS Director 重置时等待同一 Metal 队列已提交帧完成，避免退出时还回调已释放的渲染状态。正常游玩不等待。未改引擎、B 的工位业务或 C 的订单计分。
 
-## 素材与 AI 记录
+## 场景素材来源
 
-Resources/atelier 中 shop.png、floors.png、walls.png、island.png、lantern.png 为本次通过 ChatGPT 图像生成制作的原创场景素材，依据团队暖色厨房与灯笼夜市方向。保留生成原图，未取得分层绘画工程。chefs.png、signs.png、walls_detail.png 使用本次编写的 art/paint.mjs 矢量绘制，art 同名 SVG 为可编辑原稿。PNG 已随本版提供，运行不需要安装美术工具。角色表格每格 160 像素，6 列 4 行，每人按左、右、上、下四方向排列，每方向站立、迈步一、迈步二。图标每格 160，柜台每格 256。请保留本次对话与素材生成记录，在课程报告中标明 AI 协助。
+Resources/atelier 中 shop.png、floors.png、walls.png、island.png、lantern.png 为本次通过 ChatGPT 图像生成制作的原创场景素材，依据团队暖色厨房与灯笼夜市方向。保留生成原图，未取得分层绘画工程。chefs.png、signs.png、walls_detail.png 使用本次编写的 art/paint.mjs 矢量绘制，art 同名 SVG 为可编辑原稿。PNG 已随本版提供，运行不需要安装美术工具。角色表格每格 160 像素，6 列 4 行，每人按左、右、上、下四方向排列，每方向站立、迈步一、迈步二。图标每格 160，柜台每格 256。
 
 ## 本地验证
 

@@ -131,4 +131,4 @@ open ../build-kitchen-mac/bin/KitchenGame/KitchenGame.app
 
 [素材与许可](docs/ASSET_CREDITS.md)列出了引擎、音乐和音效来源。[Windows 验收步骤](docs/B_WINDOWS_REVIEW.md)包括解压运行和工位复测。团队协作与代码审查方式见[贡献指南](CONTRIBUTING.md)。
 
-开发记录见[来源与 AI 使用说明](docs/SOURCES_AND_AI.md)和 [B 模块 AI 辅助摘要](docs/B_AI_SUMMARY.md)。
+参见[参考来源与许可](docs/SOURCES.md)及[素材署名](docs/ASSET_CREDITS.md)。课程要求的 AI 交互记录与模块对应说明随项目材料单独提交。

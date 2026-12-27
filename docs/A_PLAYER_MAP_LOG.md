@@ -2,7 +2,7 @@
 
 ## 基于 33a8105 的双人控制和地图绘制拆分
 
-AI 辅助范围为分析与 C 的重叠文件、拆分 A 的代码、补测试和复核。本页末尾收录 A 自 e8f5870 之后追加的历史记录。个人分支不引入 C 的五菜订单与分账实现。
+本页末尾收录 A 自 e8f5870 之后追加的历史记录。个人分支不引入 C 的五菜订单与分账实现。
 
 ### 接口与所有权
 
@@ -39,21 +39,21 @@ done
 
 - 参考 Steam 上 PlateUp! 的厨房可读性和 Unpacking 的生活物件细节。未打包其他游戏的图像、角色、音乐或代码。参考页 https://store.steampowered.com/app/1599600/ 和 https://store.steampowered.com/app/1135690/ 。
 - 用 OpenAI 图像生成辅助制作三个原创 PNG 原稿。Resources/atelier/dusk.png 是青石地面，dusk_trim.png 分为花窗、器物架与剪纸屏风三栏，counters.png 分为供料和加工两块无字底座。文字、动态物品、选中框分别由游戏绘制。沿用原有双厨和 B 的食材、加工图标。
-- AI 辅助修改 level_scenes.cpp、level_editor_scene.cpp、InputProbe.cpp、kitchen_view.cpp。场景持有绘图节点，局内有效时间推进浮尘与灯光，重开重置。装饰不写入地图或存档。每帧复用一个绘图节点，粒子数量固定，屏风逐格读取真实布局。只在朝向变化时重选角色贴图区域，脚步仍由实际位移驱动。
+- 场景调整涉及 level_scenes.cpp、level_editor_scene.cpp、InputProbe.cpp、kitchen_view.cpp。场景持有绘图节点，局内有效时间推进浮尘与灯光，重开重置。装饰不写入地图或存档。每帧复用一个绘图节点，粒子数量固定，屏风逐格读取真实布局。只在朝向变化时重选角色贴图区域，脚步仍由实际位移驱动。
 - 复核重点为两种底色下的玩家形状、夜市隔墙缺口、双装盘台、备用炉位和编辑器选中位置。动态状态与菜单试玩仍需真实键鼠复测。
 
 ## A 角色动作与地图预览
 
-AI 协助梳理 ChefView 和 ChefMotion 的所有权边界，修改 InputProbe、review_levels、review_level_editor，并扩充 chef_pose_test 和 editor_preview_test。算法与验证范围见 [复核记录](A_MOTION_AND_PREVIEW.md)。
+梳理 ChefView 和 ChefMotion 的所有权边界，修改 InputProbe、review_levels、review_level_editor，并扩充 chef_pose_test 和 editor_preview_test。算法与验证范围见 [复核记录](A_MOTION_AND_PREVIEW.md)。
 
 ## 2d5d273 之后的地图与交互视觉复核
 
-AI 辅助修改 A 的 layout_view.cpp/.h、kitchen_view.cpp 和 InputProbe.cpp 中的地图显示部分。菜单、编辑器和游戏共用 T 格的炉位标记。地图重绘时按布局扫描通道与灯光，复杂度 O(宽 × 高)。绘制函数只借用布局，父节点管理图形。预警和受阻各建一个节点，逐帧只切换可见性与预警缩放。角色角标采用不同收边距离，保持工位文字中间区域无遮挡。未修改加工、订单、位移请求、计时或碰撞。
+本次调整涉及 layout_view.cpp/.h、kitchen_view.cpp 和 InputProbe.cpp 中的地图显示部分。菜单、编辑器和游戏共用 T 格的炉位标记。地图重绘时按布局扫描通道与灯光，复杂度 O(宽 × 高)。绘制函数只借用布局，父节点管理图形。预警和受阻各建一个节点，逐帧只切换可见性与预警缩放。角色角标采用不同收边距离，保持工位文字中间区域无遮挡。未修改加工、订单、位移请求、计时或碰撞。
 
 沿用已配置的 Mac Debug 工程，运行 cmake --build ../build-ab-review --target KitchenGame --parallel 5 和 git diff --check。重跑既有十组接口测试可执行文件，全部通过。独立测试程序向引擎派发按键事件，核对取料、预警、受阻、让位后移炉、选关预览和夜市通道截图。验收程序未包含模拟输入。双人同时指向同一工位、编辑后改道和 Windows 尚待验证。
 
 ### 光影与双厨步态
 
 - Kenney Vleugels 的 [Particle Pack 1.1](https://kenney.nl/assets/particle-pack)，授权 [CC0](https://creativecommons.org/publicdomain/zero/1.0/)。只取 PNG (Transparent) 下的 circle_05.png 和 star_07.png，原图及许可位于 Resources/atelier/kenney/。贴图与原包逐字节核对，运行时调整位置、色调、大小和透明度。前者模拟窗光和灯笼漫反射，后者点缀备用炉位的黄铜边缘。未引入其他人物图集或食材素材。
-- AI 辅助实现 chef_pose.h 的待机相位和淡入淡出、kitchen_view.cpp 的交替抬脚与环境光、layout_view.cpp 的炉位高光。ChefMotion 仍只管理单人动作时间，姿态不写入碰撞、朝向和持物状态。每个场景由光照节点持有两个精灵，重开复用，每帧更新代价固定。没有额外定时器或继承层次。
+- 动画与光效涉及 chef_pose.h 的待机相位和淡入淡出、kitchen_view.cpp 的交替抬脚与环境光、layout_view.cpp 的炉位高光。ChefMotion 仍只管理单人动作时间，姿态不写入碰撞、朝向和持物状态。每个场景由光照节点持有两个精灵，重开复用，每帧更新代价固定。没有额外定时器或继承层次。
 - 复核命令为 zsh ../ab-build.command 和 bash ../ab-test.sh（工作区本地脚本）。chef_pose_test.cpp 新增静止、暂停冻结、撞墙收势和重置断言。键盘实机和 Windows 构建须在新版本上另验。
