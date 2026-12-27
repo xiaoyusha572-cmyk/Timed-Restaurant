@@ -51,6 +51,6 @@ open -n "$BUILD/bin/KitchenGame/KitchenGame.app"
 bash "$AROOT/tools/check_a.sh" "$PWD"
 ```
 
-脚本保持断言开启。在 A 个人版使用 C++11 跑十组，含 kitchen_route_test.cpp 的联调版使用 C++14 跑十一组。可设置 SANITIZE=1 另做内存和未定义行为检查。
+脚本保持断言开启。在 A 个人版使用 C++11 跑十组，含 `tests/route_test.cpp` 的正式联调版使用 C++14 跑十一组。可设置 SANITIZE=1 另做内存和未定义行为检查。
 
 本轮联调版 Debug 编译链接成功，应用进程启动，系统确认 KitchenGame 窗口可见。十一组逻辑测试通过。旧预编译库有链接警告。本轮没有进行完整键盘通关、音频复听或另一台 Mac 的安装验证。验收时确认选关能切换单双人，进入游戏后可见订单，复测两图移动、碰撞、动态移炉、重开和编辑器存取。

@@ -64,11 +64,11 @@
 在 Bash 和 Clang 环境运行 `bash tools/check_a.sh`。Windows 已配置 `TIMED_RESTAURANT_BUILD_FOOD_TESTS=ON` 时，可构建并运行以下三个目标。将 build 替换为实际构建目录。
 
 ```sh
-cmake --build build --config Release --target food_station_contract order_flow_contract kitchen_route_test
+cmake --build build --config Release --target station_test order_test route_test
 ctest --test-dir build -C Release -V
 ```
 
-[订单测试](../tests/order_flow_contract.cpp)检查截止时刻、补单、接力和连单。[路线测试](../tests/kitchen_route_test.cpp)按固定节奏走完五道菜，继续到打烊，再检查重开。下表为模拟路线的预期值，双人按脚本轮流操作。实机还需两人同时按键、复听声音并验证窗口切换。
+[订单测试](../tests/order_test.cpp)检查截止时刻、补单、接力和连单。[路线测试](../tests/route_test.cpp)按固定节奏走完五道菜，继续到打烊，再检查重开。下表为模拟路线的预期值，双人按脚本轮流操作。实机还需两人同时按键、复听声音并验证窗口切换。
 
 | 地图 | 模式 | 交付时刻，单位为秒 | P1 + P2 + 连单奖 |
 | --- | --- | --- | --- |

@@ -87,11 +87,12 @@
 
 ## 构建与测试
 
-项目使用 **Cocos2d-x 4.0**，第三方依赖版本为 **metal-support-22**。引擎与第三方依赖单独准备。复现课程提交时，请使用随交付材料提供的源码，或在克隆后检出对应提交。
+项目使用 **Cocos2d-x 4.0**，第三方依赖版本为 **metal-support-22**。引擎与第三方依赖单独准备。正式游戏源码与答辩基准为 [`89c10ed`](https://github.com/xiaoyusha572-cmyk/Timed-Restaurant/commit/89c10ed104c3cd212e90a353480f9ef822fbd98e)。复现课程提交时，请使用随交付材料提供的源码，或在克隆后检出该提交。后续文档整理不改变游戏源码。
 
 ```sh
 git clone https://github.com/xiaoyusha572-cmyk/Timed-Restaurant.git
 cd Timed-Restaurant
+git checkout 89c10ed
 ```
 
 | 平台 | 开发环境 | 构建说明 |

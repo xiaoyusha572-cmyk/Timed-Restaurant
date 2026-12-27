@@ -1,6 +1,6 @@
 # B 模块 Windows 构建与交付验收
 
-本轮源码基于联调提交 [`03666c7`](https://github.com/xiaoyusha572-cmyk/Timed-Restaurant/commit/03666c727ca33db9f5a62017629d608917a57008)。B 复核范围包括食材工位、订单交付接口、食材图集及配乐制备。最终验收需在三人确认的合版提交上重跑。
+以下本机验收记录基于历史联调提交 [`03666c7`](https://github.com/xiaoyusha572-cmyk/Timed-Restaurant/commit/03666c727ca33db9f5a62017629d608917a57008)。B 复核范围包括食材工位、订单交付接口、食材图集及配乐制备。下方构建命令已按正式源码 `89c10ed` 的 CMake 目标名称更新；历史验收数据不变。最终实机验收仍需以三人确认的交付包为准。
 
 ## 从源码构建
 
@@ -14,7 +14,7 @@ $pythonExe = 'D:/python/python.exe'
 cmake -S . -B build-win32 -G 'Visual Studio 18 2026' -A Win32 `
     "-DCOCOS2DX_ROOT_PATH=$sdk" "-DPYTHON_COMMAND=$pythonExe" `
     '-DCMAKE_POLICY_VERSION_MINIMUM=3.5' '-DTIMED_RESTAURANT_BUILD_FOOD_TESTS=ON'
-cmake --build build-win32 --config Release --target KitchenGame food_station_contract order_flow_contract kitchen_route_test -- /m:1 /nr:false
+cmake --build build-win32 --config Release --target KitchenGame station_test order_test route_test -- /m:1 /nr:false
 ctest --test-dir build-win32 -C Release --output-on-failure
 ```
 
@@ -26,6 +26,8 @@ ctest --test-dir build-win32 -C Release --output-on-failure
 - 同一份源码另用本地独立测试工程运行仓库内的 11 组回归，Debug 与 Release 各通过 11/11，涵盖地图、角色、编辑器、工位、订单和双图出餐路线。合版后的测试入口见 [README](../README.md)。
 - 联调版的 GitHub Actions 中，Win32 Debug 和 Release 已完成编译和资源检查，运行包在上传步骤失败，该次运行没有可下载制品。[运行记录](https://github.com/xiaoyusha572-cmyk/Timed-Restaurant/actions/runs/51921014829)
 - B 已在此前基于 `2e35748` 的 Windows 带配乐包复听。最终合版包的听感应以同一提交重打包后的实机复测为准。
+
+正式源码 `89c10ed` 的 [Windows CI](https://github.com/xiaoyusha572-cmyk/Timed-Restaurant/actions/runs/52055193527) 已完成 Debug、Release 构建及运行资源检查；该次未上传运行包，也未执行实机操作或全部单元测试。
 
 ## 最终实机复测
 
